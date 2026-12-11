@@ -1573,13 +1573,34 @@ body:has(.notice-bar) .appbar { margin-top: 4.2rem; }
 .player-row .pr-actions { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
 .player-row .pr-speaker { display: inline-flex; align-items: center; padding: .35rem .6rem; }
 .player-row .pr-speaker-btn { display: inline-flex; align-items: center; gap: .4rem; }
-@media (max-width: 480px) {
-    /* On a phone the actions go under the identity rather than squeezing the name into two characters. */
+@media (max-width: 759px) {
+    /* On a phone (and anything under 760px) the actions go under the identity rather than squeezing the name
+       into two characters. This block used to stop at 480px; see the grid block below for why it is 759px. */
     .player-row .pr-id { flex: 1 1 100%; order: 1; }
     .player-row .pr-actions { flex: 1 1 100%; order: 2; }
     /* The points with their −1 / +1 are too wide to share the name's line (the name was left 53px). They take
        the empty space beside the faction symbol instead, which is on a line of its own here anyway. */
     .player-row .pr-vp { order: 0; margin-left: auto; }
+}
+@media (min-width: 760px) {
+    /* ONE grid for the whole list, each row a subgrid of it, so the points stand flush under each other — as
+       independent flex rows they shifted with whatever sat to their right ("Make speaker" in one row, just the
+       speaker token in the next). Placed explicitly, so a table with points switched off (no .pr-vp) still
+       puts the actions in their own column. Below 760px the stacked layout above takes over: at 560px the grid left
+       the NAME column 0px wide and at 700px 83px (points and buttons need the room); stacked, the points stand
+       flush right beside the faction symbol instead. 768px (an iPad held upright) still gets the grid. */
+    /* The action column is capped (fit-content): the German labels ("Sprecher machen", "Spieler bearbeiten") are
+       wide enough to leave the name 58px at 768px, so past the cap the two buttons stack instead. The name keeps
+       a floor of its own. */
+    .player-rows { display: grid; grid-template-columns: auto minmax(7rem, 1fr) auto fit-content(15rem);
+        column-gap: .8rem; row-gap: .5rem; }
+    .player-row { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; }
+    .player-row .pr-vp { grid-column: 3; }
+    .player-row .pr-actions { grid-column: 4; justify-content: flex-end; }
+}
+@media (min-width: 1024px) {
+    /* With room to spare the cap only made the buttons stack for nothing (rows 101px tall next to a 578px name). */
+    .player-rows { grid-template-columns: auto minmax(7rem, 1fr) auto auto; }
 }
 /* Victory points with −1 / +1 beside them (VpAdjust) — the Players tab and the status phase. The buttons set
    their own colour: a <button> does not inherit it (see CLAUDE.md). Touch-sized, because this is tapped on a
@@ -1587,8 +1608,10 @@ body:has(.notice-bar) .appbar { margin-top: 4.2rem; }
 .vp-adjust { display: inline-flex; align-items: center; gap: .35rem; padding: .2rem .3rem; border-radius: 10px;
     background: var(--panel-2); border: 1px solid var(--panel-border); }
 .vp-adjust.won { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold), 0 0 14px rgba(217,176,74,.45); }
+/* A fixed width for "0/14" … "14/14": Orbitron has no tabular figures (see the turn-timer gotcha), so without it
+   the +1 button moved with every digit and the controls could not line up across rows. */
 .vp-adjust .vp-num { font-family: 'Orbitron', sans-serif; color: var(--gold); font-size: 1.5rem; line-height: 1;
-    min-width: 2.4ch; text-align: center; white-space: nowrap; }
+    min-width: 3.3em; text-align: center; white-space: nowrap; }
 .vp-adjust .vp-goal { font-size: .55em; color: var(--text-faint); margin-left: .1em; }
 .vp-adjust .vp-btn { appearance: none; border: 1px solid var(--panel-border); background: var(--panel); color: var(--text);
     font-family: inherit; font-weight: 700; font-size: .9rem; min-width: 2.7rem; min-height: 2.5rem;
