@@ -6,22 +6,32 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
+  <!-- The server is published SELF-CONTAINED (publish.ps1 builds for linux-x64, self-contained), so it carries its
+       own .NET + ASP.NET Core runtime, and that runtime is whatever the building SDK bundles — SDK 10.0.400
+       bundles 10.0.11, which is affected by CVE-2026-70159 (SignalR stateful-reconnect DoS, fixed 10.0.13) and
+       CVE-2026-136568 (validation DoS, fixed 10.0.16; the advisory lists the Microsoft.AspNetCore.App.Runtime.*
+       packs themselves). Bumping NuGet packages does not touch the embedded runtime, and a machine-wide runtime
+       update does not either. So for a self-contained build, ask for the patched runtime packs explicitly —
+       but ONLY while the SDK's own bundle is older: the condition switches itself off once a newer SDK is
+       installed, so this can never hold the server back on 10.0.16 later. Framework-dependent runs (F5,
+       `dotnet run`) are untouched, because they use whatever runtime is installed on the machine. -->
+  <PropertyGroup Condition="'$(SelfContained)' == 'true' And $([MSBuild]::VersionLessThan('$(BundledNETCoreAppPackageVersion)', '10.0.16'))">
+    <RuntimeFrameworkVersion>10.0.16</RuntimeFrameworkVersion>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(SelfContained)' == 'true' And $([MSBuild]::VersionLessThan('$(BundledNETCoreAppPackageVersion)', '10.0.16'))">
+    <FrameworkReference Update="Microsoft.AspNetCore.App" RuntimeFrameworkVersion="10.0.16" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Lib.Net.Http.WebPush" Version="3.3.1" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.9" />
-    <!-- Direct reference lifts the vulnerable native SQLite in SQLitePCLRaw.lib.e_sqlite3 2.1.11
-         (CVE-2025-6965 / GHSA-2m69-gcr7-jv3q, high: SQLite before 3.50.2 can corrupt memory when the
-         number of aggregate terms exceeds the columns available). EF Core still pins the bundle at
-         2.1.11 as of 10.0.10, so the native lib has to be raised on its own — the bundle only requires
-         >= 2.1.11, so this wins. Managed core/provider stay at 2.1.11; only the native binary moves.
-         Drop when Microsoft.EntityFrameworkCore.Sqlite ships a fixed bundle. -->
-    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.12" />
-    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" Version="10.0.9" />
-    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.9" />
-    <!-- Direct reference lifts the vulnerable transitive Microsoft.OpenApi 2.0.0 (GHSA-v5pm-xwqc-g5wc)
-         that Microsoft.AspNetCore.OpenApi 10.0.9 still pins. Drop when the SDK package catches up. -->
-    <PackageReference Include="Microsoft.OpenApi" Version="2.10.0" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.9">
+    <!-- 10.0.16 brings SQLitePCLRaw.bundle_e_sqlite3 2.1.14 by itself, so the direct 2.1.12 pin that used to
+         lift the native SQLite past CVE-2025-6965 is gone (it now even counted as a downgrade, NU1605). -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.16" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" Version="10.0.16" />
+    <!-- 10.0.16 requires Microsoft.OpenApi 2.13 or later, so the direct 2.10.0 pin against the vulnerable
+         2.0.0 (GHSA-v5pm-xwqc-g5wc) is no longer needed and was dropped. -->
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
