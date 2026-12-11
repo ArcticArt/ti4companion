@@ -1,0 +1,47 @@
+@inherits Ti4ComponentBase
+
+@*
+    A player's victory points, with −1 and +1 beside them. That is the whole interface, on request: no reason,
+    no categories. Public objectives count by themselves (scored in the objectives tab or the status phase);
+    everything else — a secret, Support for the Throne, an agenda, a relic — is a +1 here, and losing it a −1.
+
+    The buttons are offered to the player themselves and to the host, the same rule the server enforces. −1 is
+    off at zero, because the server refuses to take a total below zero.
+*@
+@if (Store.Session is { } s && Store.PlayerById(PlayerId) is { } p)
+{
+    var may = Store.IsHost || PlayerId == Store.MyPlayerId;
+    var reached = !p.Eliminated && p.VictoryPoints >= s.VictoryPointGoal;
+    <span class="vp-adjust @(reached ? "won" : "") @(Large ? "large" : "")" title="@Loc["points.title"]">
+        @if (may)
+        {
+            <button class="vp-btn" disabled="@(p.VictoryPoints <= 0 || busy)" @onclick="() => Adjust(-1)"
+                    title='@Loc["points.minus"]' aria-label='@Loc["points.minus"]'>−1</button>
+        }
+        <span class="vp-num">@p.VictoryPoints<span class="vp-goal">/@s.VictoryPointGoal</span></span>
+        @if (may)
+        {
+            <button class="vp-btn plus" disabled="@busy" @onclick="() => Adjust(1)"
+                    title='@Loc["points.plus"]' aria-label='@Loc["points.plus"]'>+1</button>
+        }
+    </span>
+}
+
+@code {
+    [Parameter, EditorRequired] public Guid PlayerId { get; set; }
+
+    /// <summary>The bigger version, for the status phase where it sits under the scorer's heading.</summary>
+    [Parameter] public bool Large { get; set; }
+
+    /// <summary>One request at a time: a quick double tap must give two points only if it was meant as two, and
+    /// the second tap waits for the first answer instead of racing it.</summary>
+    private bool busy;
+
+    private async Task Adjust(int delta)
+    {
+        if (busy || Store.Session is null) return;
+        busy = true;
+        try { await Store.Mutate(Store.Api.AdjustPointsAsync(Store.Session.Id, PlayerId, delta)); }
+        finally { busy = false; }
+    }
+}

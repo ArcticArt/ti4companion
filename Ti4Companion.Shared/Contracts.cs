@@ -187,16 +187,10 @@ public record PlayerDto(
     bool TechPromptPending = false,
     /// <summary>Out of the game: still in the standings, no longer in any order (turns, picks, votes).</summary>
     bool Eliminated = false,
-    /// <summary>Total victory points: public objectives scored + every <see cref="PointEntries"/> row. Computed
-    /// server-side in one place, so the wall, the control views and the archived summary cannot disagree.</summary>
-    int VictoryPoints = 0,
-    /// <summary>Points that are not public objectives (secret, Support for the Throne, custodians, …).</summary>
-    IReadOnlyList<PointEntryDto>? PointEntries = null);
-
-/// <summary>One victory point entry that is not a public objective. <paramref name="RefId"/> is the content slug
-/// (secret objective / agenda / relic / promissory note), <paramref name="FromPlayerId"/> whose card it is
-/// (Support for the Throne), <paramref name="Label"/> free text.</summary>
-public record PointEntryDto(Guid Id, PointSource Source, string? RefId, Guid? FromPlayerId, string? Label, int Points, int Round);
+    /// <summary>Total victory points: public objectives scored + the +1 / −1 given by hand, never below zero.
+    /// Computed server-side in one place, so the wall, the control views and the archived summary cannot
+    /// disagree.</summary>
+    int VictoryPoints = 0);
 
 /// <summary><paramref name="CustomName"/>/<paramref name="CustomPoints"/> are set for an objective added
 /// by hand (e.g. a secret made public via "Classified Document Leaks") rather than from the content set.</summary>
@@ -379,11 +373,9 @@ public record UpdateSessionRequest(
 /// <summary>Host: mark a player as out of the game (or back in, to undo a mistake).</summary>
 public record SetEliminatedRequest(bool Eliminated);
 
-/// <summary>Add a victory point entry that is not a public objective. For a secret objective the server takes the
-/// points from the card itself; otherwise <paramref name="Points"/> (non-zero, at most
-/// <see cref="GameRules.PointEntryMaxAbs"/> either way). <see cref="PointSource.Other"/> needs a
-/// <paramref name="Label"/>.</summary>
-public record AddPointsRequest(PointSource Source, int Points, string? RefId = null, Guid? FromPlayerId = null, string? Label = null);
+/// <summary>A victory point by hand: <paramref name="Delta"/> is +1 or −1, nothing else, and no reason is asked
+/// for. Public objectives count by themselves; this is for everything else.</summary>
+public record AdjustPointsRequest(int Delta);
 
 /// <summary>Red Tape variant: take the marker off an objective (or put it back).
 /// <para>

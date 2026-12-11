@@ -64,9 +64,8 @@ public static class SessionEndpoints
         g.MapDelete("/{id:guid}/players/{playerId:guid}", RemovePlayer);
         g.MapPost("/{id:guid}/players/{playerId:guid}/pass", SetPassed);
         g.MapPost("/{id:guid}/players/{playerId:guid}/eliminate", SetEliminated);   // host: out of the game (or back in)
-        // Victory points that are not public objectives (secret, Support for the Throne, custodians, …).
-        g.MapPost("/{id:guid}/players/{playerId:guid}/points", AddPoints);
-        g.MapDelete("/{id:guid}/players/{playerId:guid}/points/{entryId:guid}", RemovePoints);
+        // Victory points by hand, +1 / −1 (public objectives count by themselves).
+        g.MapPost("/{id:guid}/players/{playerId:guid}/points", AdjustPoints);
         g.MapPost("/{id:guid}/players/{playerId:guid}/influence", SetInfluence); // agenda-phase influence (self/host)
 
         // ---- Strategy cards (per player) ----
@@ -763,9 +762,10 @@ public static class SessionEndpoints
     /// <item>The speaker token passes to the player on the speaker's left (rules: Elimination).</item>
     /// <item>Their strategy cards go back to the common play area, their vote is dropped, a combat or a
     /// secondary round or a technology prompt they were part of ends.</item>
-    /// <item>Their promissory notes go back into the box "even if another player has them" — so a Support for
-    /// the Throne of theirs that someone else held stops counting.</item>
-    /// </list></summary>
+    /// </list>
+    /// Their promissory notes also leave the game "even if another player has them", so a Support for the Throne
+    /// of theirs stops counting for whoever held it — points carry no source, so that −1 is the table's to give.
+    /// </summary>
     private static void HandOverSeat(Ti4DbContext db, GameSession s, Player leaving, Guid? actor, PushService push)
     {
         var overrides = FactionInitiative.Overrides;
@@ -799,12 +799,6 @@ public static class SessionEndpoints
             CloseTechPrompt(db, s, actor);
         s.AgendaVotes.RemoveAll(v => v.PlayerId == leaving.Id);
         leaving.StrategyCards.Clear();
-        foreach (var holder in s.Players.Where(p => p.Id != leaving.Id))
-            foreach (var e in holder.PointEntries.Where(e => e.FromPlayerId == leaving.Id).ToList())
-            {
-                holder.PointEntries.Remove(e);
-                Log(db, s, SessionLogKind.PointsRemove, actor, target: holder.Id, detail: $"{(int)e.Source}|{e.Points}|{e.RefId}");
-            }
     }
 
     private static async Task<IResult> SetPassed(Guid id, Guid playerId, SetPassedRequest req, Ti4DbContext db, IHubContext<SessionHub> hub, HttpContext http, PushService push, CancellationToken ct)
@@ -865,58 +859,24 @@ public static class SessionEndpoints
         return await SaveAndReturn(db, hub, session, ct);
     }
 
-    // ---- Victory points (everything that is not a public objective) ----
+    // ---- Victory points by hand: +1 / −1, nothing else ----
 
-    // Self or host, like technologies: it is the player's own scoreboard, and the host runs the table.
-    private static async Task<IResult> AddPoints(Guid id, Guid playerId, AddPointsRequest req, Ti4DbContext db, IHubContext<SessionHub> hub, HttpContext http, CancellationToken ct)
+    // Public objectives count by themselves; everything else a table gains or loses a point for is a +1 or a −1
+    // here, with no reason attached (asked for in exactly those words). Self or host, like technologies: it is the
+    // player's own score, and the host runs the table. A −1 that would take the total below zero is refused.
+    private static async Task<IResult> AdjustPoints(Guid id, Guid playerId, AdjustPointsRequest req, Ti4DbContext db, IHubContext<SessionHub> hub, HttpContext http, CancellationToken ct)
     {
         var session = await LoadGraphAsync(db, id, ct);
         var player = session?.Players.FirstOrDefault(p => p.Id == playerId);
         if (session is null || player is null) return Results.NotFound();
         if (!CallerCanActFor(session, http, playerId)) return Forbidden();
-        if (!Enum.IsDefined(req.Source)) return Results.BadRequest(new { error = "Unknown source." });
+        if (req.Delta is not (1 or -1)) return Results.BadRequest(new { error = "Only +1 or -1." });
+        if (req.Delta < 0 && VictoryPoints.PerPlayer(session)[playerId] <= 0)
+            return Results.BadRequest(new { error = "Already at zero." });
 
-        var refId = ClampId(req.RefId);
-        var points = req.Points;
-        if (req.Source == PointSource.SecretObjective)
-        {
-            // A scored secret lies face-up, so it is named — and it can only be scored once, by anybody.
-            if (string.IsNullOrWhiteSpace(refId) || ObjectivePoints.StageOf(refId) != ObjectiveStage.Secret)
-                return Results.BadRequest(new { error = "Pick a secret objective." });
-            if (session.Players.Any(p => p.PointEntries.Any(e => e.Source == PointSource.SecretObjective && e.RefId == refId)))
-                return Results.BadRequest(new { error = "That secret objective has already been scored." });
-            // What it is worth is printed on the card, not up to the client.
-            points = ObjectivePoints.Points.TryGetValue(refId!, out var printed) ? printed : 1;
-        }
-        if (points == 0 || Math.Abs(points) > GameRules.PointEntryMaxAbs)
-            return Results.BadRequest(new { error = $"Between -{GameRules.PointEntryMaxAbs} and {GameRules.PointEntryMaxAbs}, and not 0." });
-        if (req.FromPlayerId is Guid from
-            && (from == playerId || session.Players.All(p => p.Id != from)))
-            return Results.BadRequest(new { error = "Pick another player." });
-        var label = string.IsNullOrWhiteSpace(req.Label) ? null : Clamp(req.Label!);
-        if (req.Source == PointSource.Other && label is null)
-            return Results.BadRequest(new { error = "Say what the point is for." });
-
-        player.PointEntries.Add(new PlayerPointEntry
-        {
-            SessionId = session.Id, PlayerId = playerId, Source = req.Source, RefId = refId,
-            FromPlayerId = req.FromPlayerId, Label = label, Points = points, Round = session.CurrentRound,
-        });
-        Log(db, session, http, SessionLogKind.PointsAdd, target: playerId, detail: $"{(int)req.Source}|{points}|{refId ?? label}");
-        return await SaveAndReturn(db, hub, session, ct);
-    }
-
-    // Losing a point is deleting its entry (Support for the Throne going back, a relic changing hands). Self or host.
-    private static async Task<IResult> RemovePoints(Guid id, Guid playerId, Guid entryId, Ti4DbContext db, IHubContext<SessionHub> hub, HttpContext http, CancellationToken ct)
-    {
-        var session = await LoadGraphAsync(db, id, ct);
-        var player = session?.Players.FirstOrDefault(p => p.Id == playerId);
-        if (session is null || player is null) return Results.NotFound();
-        if (!CallerCanActFor(session, http, playerId)) return Forbidden();
-        var entry = player.PointEntries.FirstOrDefault(e => e.Id == entryId);
-        if (entry is null) return Results.NotFound();
-        player.PointEntries.Remove(entry);
-        Log(db, session, http, SessionLogKind.PointsRemove, target: playerId, detail: $"{(int)entry.Source}|{entry.Points}|{entry.RefId ?? entry.Label}");
+        player.VictoryPointAdjustment += req.Delta;
+        Log(db, session, http, req.Delta > 0 ? SessionLogKind.PointsAdd : SessionLogKind.PointsRemove,
+            target: playerId, detail: player.VictoryPointAdjustment.ToString());
         return await SaveAndReturn(db, hub, session, ct);
     }
 
@@ -1112,7 +1072,7 @@ public static class SessionEndpoints
             p.Eliminated = false;          // a new match: everybody is back at the table
             p.StrategyCards.Clear();
             p.Technologies.Clear();
-            p.PointEntries.Clear();
+            p.VictoryPointAdjustment = 0;
         }
         // Starting technologies come back from the chosen faction, exactly as they did when it was picked —
         // otherwise a reset table would sit there with a faction and no starting techs.
@@ -1987,7 +1947,6 @@ public static class SessionEndpoints
         db.Sessions
           .Include(s => s.Players).ThenInclude(p => p.StrategyCards)
           .Include(s => s.Players).ThenInclude(p => p.Technologies)
-          .Include(s => s.Players).ThenInclude(p => p.PointEntries)
           .Include(s => s.Objectives).ThenInclude(o => o.Scores)
           .Include(s => s.StrategyCardStates)
           .Include(s => s.AgendaVotes);

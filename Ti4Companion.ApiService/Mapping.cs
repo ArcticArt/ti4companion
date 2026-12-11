@@ -105,11 +105,7 @@ public static class Mapping
                 p.Technologies.Select(t => t.TechnologyId).ToList(),
                 p.Influence, p.StatusDone, p.SecondaryPending, p.TechPromptPending,
                 p.Eliminated,
-                points.TryGetValue(p.Id, out var vp) ? vp : 0,
-                p.PointEntries
-                    .OrderBy(e => e.CreatedAtUtc)
-                    .Select(e => new PointEntryDto(e.Id, e.Source, e.RefId, e.FromPlayerId, e.Label, e.Points, e.Round))
-                    .ToList()))
+                points.TryGetValue(p.Id, out var vp) ? vp : 0))
             .ToList();
 
         var objectives = s.Objectives

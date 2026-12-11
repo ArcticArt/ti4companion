@@ -24,7 +24,6 @@
             var fac = Store.Faction(p.FactionId);
             var isSpeaker = s.SpeakerPlayerId == p.Id;
             var editable = Store.CanEdit(p.Id);
-            var reached = showPoints && !p.Eliminated && p.VictoryPoints >= s.VictoryPointGoal;
             <div class="player-card player-row @(p.Eliminated ? "eliminated" : "")" style="--player-color:@p.ColorHex">
                 <FactionBadge Faction="fac" Size="3" Ring="@p.ColorHex" />
                 <div class="pr-id">
@@ -38,11 +37,8 @@
                 </div>
                 @if (showPoints)
                 {
-                    @* The total, large — tapping it opens the breakdown (and, for your own seat or the host, the
-                       way to add a secret, Support for the Throne, …). Public objectives count by themselves. *@
-                    <button class="pr-vp @(reached ? "won" : "")" title="@Loc["points.title"]" @onclick="() => pointsFor = pid">
-                        <span class="pr-vp-num">@p.VictoryPoints</span><span class="pr-vp-goal">/@s.VictoryPointGoal</span>
-                    </button>
+                    @* The total with −1 / +1 beside it (own seat or host). Public objectives count by themselves. *@
+                    <span class="pr-vp"><VpAdjust PlayerId="@pid" /></span>
                 }
                 <div class="pr-actions">
                     @if (isSpeaker)
@@ -83,8 +79,6 @@
         </label>
     }
 </div>
-
-<PointsModal PlayerId="@pointsFor" OnClose="() => pointsFor = null" />
 
 @* Everything editable about one player, in one place. Changes are staged locally and sent on Save, so Cancel
    really does mean "forget it" — the old inline pickers wrote to the server on every tap, which left no way
@@ -180,9 +174,6 @@
     private string draftColor = "";
     private bool removeArmed;
     private bool eliminateArmed;
-
-    /// <summary>Whose points popup is open on this device (null = closed).</summary>
-    private Guid? pointsFor;
 
     private bool DraftValid => !string.IsNullOrWhiteSpace(draftName);
 

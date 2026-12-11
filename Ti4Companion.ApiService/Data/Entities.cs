@@ -80,7 +80,7 @@ public class GameSession
     /// the migration set <see cref="TurnTimerMode.Countdown"/> wherever that held.</summary>
     public TurnTimerMode TurnTimerMode { get; set; }
 
-    /// <summary>Show each player's victory points (public objectives + <see cref="PlayerPointEntry"/> rows)
+    /// <summary>Show each player's victory points (public objectives + the +1 / −1 given by hand)
     /// on the control views and the wall. A table option, on for new sessions.</summary>
     public bool TrackVictoryPoints { get; set; } = true;
 
@@ -242,36 +242,16 @@ public class Player
     /// </para></summary>
     public bool Eliminated { get; set; }
 
+    /// <summary>
+    /// Victory points added or taken away BY HAND (+1 / −1), on top of the public objectives this player scored,
+    /// which count by themselves. Deliberately just a number, with no reason attached: the table asked for "+1
+    /// and −1, no explanation why" — a secret, Support for the Throne, an agenda or a relic are all simply +1.
+    /// May be negative (an agenda can take a point), but the server never lets the TOTAL go below zero.
+    /// </summary>
+    public int VictoryPointAdjustment { get; set; }
+
     public List<PlayerStrategyCard> StrategyCards { get; set; } = new();
     public List<PlayerTechnology> Technologies { get; set; } = new();
-    public List<PlayerPointEntry> PointEntries { get; set; } = new();
-}
-
-/// <summary>
-/// One victory point (or several, or a lost one) that does NOT come from a public objective: a scored secret,
-/// Support for the Throne, the custodians, Imperial, an agenda, a relic, or anything else the table types in.
-/// Public objectives are counted from <see cref="ObjectiveScore"/>; the total is the sum of both (see
-/// <c>VictoryPoints</c>). Losing a point is deleting its row — Support for the Throne going back, a relic
-/// changing hands — so the list always reads as "what this player holds right now".
-/// </summary>
-public class PlayerPointEntry
-{
-    public Guid Id { get; set; } = Guid.NewGuid();
-    public Guid SessionId { get; set; }
-    public Guid PlayerId { get; set; }
-    public Player? Player { get; set; }
-    public PointSource Source { get; set; }
-    /// <summary>Loose content reference: the secret objective / agenda / relic / promissory note slug.</summary>
-    public string? RefId { get; set; }
-    /// <summary>Whose card it is, where that matters: the player whose Support for the Throne this is. When that
-    /// player is eliminated, their notes go back into the box — and this point with them.</summary>
-    public Guid? FromPlayerId { get; set; }
-    /// <summary>Free text the table typed (for <see cref="PointSource.Other"/>, or a note on any other).</summary>
-    public string? Label { get; set; }
-    /// <summary>Usually 1; may be negative (an agenda that takes a point away).</summary>
-    public int Points { get; set; }
-    public int Round { get; set; }
-    public DateTimeOffset CreatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
 }
 
 public class PlayerStrategyCard

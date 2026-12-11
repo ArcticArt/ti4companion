@@ -409,33 +409,11 @@ public enum SessionLogKind
     /// removal used to leave no trace at all, which made the stuck session in a bug report from 2026-09 unreadable.</summary>
     PlayerRemove = 42,
 
-    /// <summary>A victory point entry was added / taken away (TargetPlayerId = whose points, Detail =
-    /// "source|points|ref"). Public objectives are not logged here — they have <see cref="ObjectiveScore"/>.</summary>
+    /// <summary>A victory point was given / taken by hand, +1 / −1 (TargetPlayerId = whose points, Detail = the
+    /// player's hand adjustment after the change). Public objectives are not logged here — they have
+    /// <see cref="ObjectiveScore"/>.</summary>
     PointsAdd = 43,
     PointsRemove = 44
-}
-
-/// <summary>
-/// Where a victory point that is NOT a public objective came from. Public objectives are counted from their
-/// scores; everything else a table can gain (or lose) a point for is one of these. The app names the source so
-/// the list reads like the table's own bookkeeping, but it never decides what a card is worth — the entry says.
-/// Keep the numeric values stable (they go over the wire and into the log).
-/// </summary>
-public enum PointSource
-{
-    Other = 0,
-    /// <summary>A scored secret objective (it lies face-up once scored, so it may be named).</summary>
-    SecretObjective = 1,
-    /// <summary>Another player's Support for the Throne — lost again if it goes back to its owner.</summary>
-    SupportForTheThrone = 2,
-    /// <summary>The custodians token taken off Mecatol Rex.</summary>
-    Custodians = 3,
-    /// <summary>Imperial's primary while controlling Mecatol Rex.</summary>
-    Imperial = 4,
-    /// <summary>An agenda that grants or takes a point.</summary>
-    Agenda = 5,
-    /// <summary>A relic that grants a point while held.</summary>
-    Relic = 6
 }
 
 /// <summary>What the turn clock shows. <see cref="Off"/> is the default; the budget lives in

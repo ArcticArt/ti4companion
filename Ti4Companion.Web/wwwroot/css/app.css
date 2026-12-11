@@ -1577,55 +1577,38 @@ body:has(.notice-bar) .appbar { margin-top: 4.2rem; }
     /* On a phone the actions go under the identity rather than squeezing the name into two characters. */
     .player-row .pr-id { flex: 1 1 100%; order: 1; }
     .player-row .pr-actions { flex: 1 1 100%; order: 2; }
-    /* With the points shown they stay on the name's line — the number is what you glance at. */
-    .player-row:has(.pr-vp) .pr-id { flex: 1 1 0; }
-    .player-row .pr-vp { order: 1; }
+    /* The points with their −1 / +1 are too wide to share the name's line (the name was left 53px). They take
+       the empty space beside the faction symbol instead, which is on a line of its own here anyway. */
+    .player-row .pr-vp { order: 0; margin-left: auto; }
 }
-/* Victory points in the player list: a big number you can tap for the breakdown. A <button>, so it sets its own
-   colour (a button does not inherit it — see CLAUDE.md). */
-.player-row .pr-vp { appearance: none; background: var(--panel-2); border: 1px solid var(--panel-border);
-    border-radius: 10px; padding: .25rem .6rem; cursor: pointer; color: var(--gold); font-family: 'Orbitron', sans-serif;
-    display: inline-flex; align-items: baseline; gap: .1rem; line-height: 1; }
-.player-row .pr-vp:hover { border-color: var(--gold-dim); }
-.player-row .pr-vp-num { font-size: 1.6rem; }
-.player-row .pr-vp-goal { font-size: .8rem; color: var(--text-faint); }
-.player-row .pr-vp.won { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold), 0 0 14px rgba(217,176,74,.45); }
+/* Victory points with −1 / +1 beside them (VpAdjust) — the Players tab and the status phase. The buttons set
+   their own colour: a <button> does not inherit it (see CLAUDE.md). Touch-sized, because this is tapped on a
+   phone in the middle of a game. */
+.vp-adjust { display: inline-flex; align-items: center; gap: .35rem; padding: .2rem .3rem; border-radius: 10px;
+    background: var(--panel-2); border: 1px solid var(--panel-border); }
+.vp-adjust.won { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold), 0 0 14px rgba(217,176,74,.45); }
+.vp-adjust .vp-num { font-family: 'Orbitron', sans-serif; color: var(--gold); font-size: 1.5rem; line-height: 1;
+    min-width: 2.4ch; text-align: center; white-space: nowrap; }
+.vp-adjust .vp-goal { font-size: .55em; color: var(--text-faint); margin-left: .1em; }
+.vp-adjust .vp-btn { appearance: none; border: 1px solid var(--panel-border); background: var(--panel); color: var(--text);
+    font-family: inherit; font-weight: 700; font-size: .9rem; min-width: 2.7rem; min-height: 2.5rem;
+    border-radius: 8px; cursor: pointer; }
+.vp-adjust .vp-btn.plus { color: var(--gold); border-color: var(--gold-dim); }
+.vp-adjust .vp-btn:disabled { opacity: .4; cursor: default; }
+.vp-adjust.large .vp-num { font-size: 2rem; }
+.vp-adjust.large .vp-btn { min-width: 3.2rem; min-height: 2.8rem; font-size: 1rem; }
 .player-row.eliminated > :not(.pr-actions) { opacity: .45; filter: saturate(.4); }
 .pr-points-toggle { margin-top: .9rem; }
-
-/* The points popup: the breakdown as rows (source · points · remove), then the way to add one. */
-.points-modal { width: min(640px, 96vw); }
-.points-modal .modal-head { display: flex; align-items: center; gap: .7rem; }
-.points-modal .pm-total { font-family: 'Orbitron', sans-serif; color: var(--gold); font-size: 2rem; line-height: 1; }
-.points-modal .pm-goal { font-size: .45em; color: var(--text-faint); margin-left: .1em; }
-.pm-rows { display: flex; flex-direction: column; gap: .25rem; margin-bottom: .9rem; }
-.pm-row { display: grid; grid-template-columns: 1fr auto 2.2rem; align-items: center; gap: .6rem;
-    padding: .35rem .5rem; border-radius: 8px; background: var(--panel-2); }
-.pm-row .pm-src { min-width: 0; }
-.pm-row .pm-round { font-size: .75rem; margin-left: .35rem; }
-.pm-row .pm-pts { font-family: 'Orbitron', sans-serif; color: var(--gold); text-align: right; }
-.pm-row .pm-pts.neg { color: var(--danger, #e06666); }
-.pm-add-title { margin: .4rem 0 .5rem; font-size: .9rem; color: var(--text-dim); }
-.pm-sources { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .7rem; }
-.pm-search { width: 100%; margin-bottom: .5rem; }
-.pm-list { max-height: 40vh; overflow-y: auto; }
-.pm-hint { margin: 0 0 .5rem; font-size: .85rem; }
-.pm-amount { display: flex; align-items: center; gap: .4rem; margin-bottom: .5rem; }
-.pm-other { display: flex; gap: .5rem; }
-.pm-other input { flex: 1 1 auto; min-width: 0; }
 
 /* Taking a pass back (a bug report from 2026-09): always reachable, for your own seat and — for the host — everybody's. */
 .unpass-band { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; margin-top: .6rem;
     border-left: 4px solid var(--text-faint); }
 .unpass-band .unpass-list { display: flex; flex-wrap: wrap; gap: .35rem; margin-left: auto; }
 
-/* Status phase: secrets are scored in the same moment, but they are not cards on the table until they are. */
-.status-secret { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; margin-top: .8rem;
+/* Status phase: the scorer's victory points under the objectives — tapped objectives count by themselves, a
+   secret (or anything else scored now) is a +1. */
+.status-vp { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; margin-top: .8rem;
     padding-top: .7rem; border-top: 1px solid var(--panel-border); }
-
-/* Imperial's other half: the point for Mecatol Rex, above the objectives it may score. */
-.imperial-vp { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; margin-bottom: .8rem;
-    padding: .5rem .6rem; border-radius: 8px; background: var(--panel-2); border-left: 4px solid var(--gold); }
 /* ---- QR scanner ----
    The picture is the content, so it gets the width and a fixed 4:3 box: a video that resizes itself once the
    stream's real dimensions arrive makes the whole dialog jump. `object-fit: cover` fills the box whatever the

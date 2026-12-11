@@ -122,11 +122,9 @@ public class Ti4ApiClient(HttpClient http)
     public Task<SessionStateDto?> SetEliminatedAsync(Guid id, Guid playerId, bool eliminated)
         => PostForAllowBadRequest($"api/sessions/{id}/players/{playerId}/eliminate", new SetEliminatedRequest(eliminated));
 
-    // ---- Victory points (everything that is not a public objective) ----
-    public Task<SessionStateDto?> AddPointsAsync(Guid id, Guid playerId, AddPointsRequest req)
-        => PostForAllowBadRequest($"api/sessions/{id}/players/{playerId}/points", req);
-    public Task RemovePointsAsync(Guid id, Guid playerId, Guid entryId)
-        => http.DeleteAsync($"api/sessions/{id}/players/{playerId}/points/{entryId}");
+    // ---- Victory points by hand: +1 / −1 (public objectives count by themselves) ----
+    public Task<SessionStateDto?> AdjustPointsAsync(Guid id, Guid playerId, int delta)
+        => PostForAllowBadRequest($"api/sessions/{id}/players/{playerId}/points", new AdjustPointsRequest(delta));
 
     // ---- Strategy cards ----
     public Task<SessionStateDto?> AssignStrategyCardAsync(Guid id, Guid playerId, int cardId)

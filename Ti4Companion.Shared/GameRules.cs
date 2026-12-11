@@ -92,10 +92,6 @@ public static class GameRules
     /// <inheritdoc cref="VictoryPointGoalMin"/>
     public const int VictoryPointGoalMax = 30;
 
-    /// <summary>One point entry may carry at most this many points either way — anything larger is a typo,
-    /// and a typo on the scoreboard is worse than having to enter two rows.</summary>
-    public const int PointEntryMaxAbs = 5;
-
     // ---- Retention -------------------------------------------------------------------------------------
 
     /// <summary>Hours of inactivity before a session is wiped (90 days). The fallback for

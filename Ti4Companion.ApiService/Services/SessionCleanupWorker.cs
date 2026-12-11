@@ -56,7 +56,6 @@ public class SessionCleanupWorker(
             // and objectives. Stale sessions are a handful at a time, so the extra joins are cheap.
             var all = await db.Sessions
                 .Include(s => s.Players).ThenInclude(p => p.Technologies)
-                .Include(s => s.Players).ThenInclude(p => p.PointEntries)
                 .Include(s => s.Objectives).ThenInclude(o => o.Scores)
                 .ToListAsync(ct);
             var stale = all
