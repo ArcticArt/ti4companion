@@ -9,6 +9,19 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="TI4 Companion" />
     <title>Twilight Imperium Companion</title>
+    <!-- What search results and link previews show. Without a description Google took the only text in this file,
+         the hidden Blazor error bar ("An unhandled error has occurred.") — everything else is rendered later. -->
+    <meta name="description" content="Free companion for Twilight Imperium 4 game nights: objectives, strategy cards, technologies, agendas and victory points on a shared screen, run from every player's phone." />
+    <!-- One address for search engines: www.ti4companion.com serves the same page, and the per-game routes
+         (/s/, /join/, /display/) all serve this file too. -->
+    <link rel="canonical" href="https://ti4companion.com/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Twilight Imperium Companion" />
+    <meta property="og:title" content="Twilight Imperium Companion" />
+    <meta property="og:description" content="Free companion for Twilight Imperium 4 game nights: objectives, strategy cards, technologies, agendas and victory points on a shared screen, run from every player's phone." />
+    <meta property="og:url" content="https://ti4companion.com/" />
+    <meta property="og:image" content="https://ti4companion.com/icon-512.png" />
+    <meta name="twitter:card" content="summary" />
     <base href="/" />
     <link rel="preload" id="webassembly" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -35,7 +48,8 @@
         <div class="loading-progress-text"></div>
     </div>
 
-    <div id="blazor-error-ui">
+    <!-- data-nosnippet: never a search-result snippet (it was one: "An unhandled error has occurred."). -->
+    <div id="blazor-error-ui" data-nosnippet>
         An unhandled error has occurred.
         <a href="." class="reload">Reload</a>
         <span class="dismiss">🗙</span>
@@ -63,6 +77,7 @@
             var pending = res.filter(function (r) { return r.responseEnd === 0; });
             var box = document.createElement('div');
             box.className = 'boot-stuck';
+            box.setAttribute('data-nosnippet', '');   // a crawler that gives up early must not quote this either
             box.innerHTML = '<b>Still starting…</b><br>' +
                 'loaded ' + (pct || '?').trim() + ' · ' + res.length + ' files, ' + pending.length + ' still pending' +
                 (pending.length ? '<br>waiting on: ' + pending.slice(0, 3).map(function (r) { return r.name.split('/').pop(); }).join(', ') : '') +
