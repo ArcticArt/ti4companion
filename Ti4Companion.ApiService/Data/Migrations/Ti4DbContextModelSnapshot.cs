@@ -221,7 +221,19 @@ namespace Ti4Companion.ApiService.Data.Migrations
                     b.Property<bool>("TrackSecondaryAbilities")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("TrackVictoryPoints")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid?>("TurnHandedOverBy")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("TurnTimerMode")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("TurnTimerSeconds")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("VictoryPointGoal")
                         .HasColumnType("INTEGER");
 
                     b.Property<bool>("VotingStarted")
@@ -271,6 +283,9 @@ namespace Ti4Companion.ApiService.Data.Migrations
                     b.Property<string>("DeviceToken")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("Eliminated")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("FactionId")
                         .HasColumnType("TEXT");
 
@@ -310,6 +325,47 @@ namespace Ti4Companion.ApiService.Data.Migrations
                     b.HasIndex("SessionId");
 
                     b.ToTable("Players");
+                });
+
+            modelBuilder.Entity("Ti4Companion.ApiService.Data.PlayerPointEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("FromPlayerId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Label")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("PlayerId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Points")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("RefId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Round")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Source")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PlayerId");
+
+                    b.HasIndex("SessionId", "PlayerId");
+
+                    b.ToTable("PlayerPointEntries");
                 });
 
             modelBuilder.Entity("Ti4Companion.ApiService.Data.PlayerStrategyCard", b =>
@@ -542,6 +598,9 @@ namespace Ti4Companion.ApiService.Data.Migrations
                     b.Property<int>("TopPoints")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("TurnTimerMode")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("TurnTimerSeconds")
                         .HasColumnType("INTEGER");
 
@@ -592,6 +651,9 @@ namespace Ti4Companion.ApiService.Data.Migrations
                     b.Property<string>("ColorHex")
                         .IsRequired()
                         .HasColumnType("TEXT");
+
+                    b.Property<bool>("Eliminated")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("FactionId")
                         .HasColumnType("TEXT");
@@ -696,6 +758,17 @@ namespace Ti4Companion.ApiService.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Session");
+                });
+
+            modelBuilder.Entity("Ti4Companion.ApiService.Data.PlayerPointEntry", b =>
+                {
+                    b.HasOne("Ti4Companion.ApiService.Data.Player", "Player")
+                        .WithMany("PointEntries")
+                        .HasForeignKey("PlayerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Player");
                 });
 
             modelBuilder.Entity("Ti4Companion.ApiService.Data.PlayerStrategyCard", b =>
@@ -806,6 +879,8 @@ namespace Ti4Companion.ApiService.Data.Migrations
 
             modelBuilder.Entity("Ti4Companion.ApiService.Data.Player", b =>
                 {
+                    b.Navigation("PointEntries");
+
                     b.Navigation("StrategyCards");
 
                     b.Navigation("Technologies");

@@ -891,8 +891,21 @@ button.rt-tape.armed { background: repeating-linear-gradient(135deg, #f0453a 0 1
 .beamer .ptr.passed .ptr-badge,
 .beamer .ptr.passed .p-name,
 .beamer .ptr.passed .p-fac { opacity: .45; filter: saturate(.5); }
-/* Turn timer adds a 5th column. Higher specificity than the base rule, so order doesn't matter. */
-.beamer .ptable.with-timer { grid-template-columns: auto auto minmax(0, 14em) auto auto; }
+/* Turn timer adds a 5th column, victory points one more (always last). Each rule has higher specificity than
+   the base one, and the combined rule higher than either alone, so order doesn't matter. The class and the
+   extra cell must switch together — a cell without its track lands in an implicit one and wraps. */
+.beamer .ptable.with-timer,
+.beamer .ptable.with-points { grid-template-columns: auto auto minmax(0, 14em) auto auto; }
+.beamer .ptable.with-timer.with-points { grid-template-columns: auto auto minmax(0, 14em) auto auto auto; }
+.beamer .ptr-vp { font-family: 'Orbitron', sans-serif; color: var(--gold); font-size: clamp(1.1rem, 2.2vw, 2.8rem);
+    text-align: right; min-width: 3.2ch; white-space: nowrap; text-shadow: 0 0 1.2vh rgba(217,176,74,.35); }
+.beamer .ptr-vp-goal { font-size: .5em; color: var(--muted); text-shadow: none; margin-left: .1em; }
+/* Reached the goal: the row is lit — a signal, the app ends nothing. */
+.beamer .ptr.won { box-shadow: 0 0 0 2px var(--gold), 0 0 3vh rgba(217,176,74,.55); }
+.beamer .p-flag.won { color: var(--gold); border-color: var(--gold); }
+/* Eliminated: still in the standings, out of the game — the whole row recedes, points included. */
+.beamer .ptr.eliminated { opacity: .38; filter: saturate(.3); }
+.beamer .p-flag.eliminated { color: var(--muted); }
 .beamer .ptr-timer { display: inline-flex; align-items: center; justify-content: flex-end; }
 .beamer .ptr-timer .turn-timer { font-size: clamp(.9rem, 1.5vw, 1.9rem); }
 .beamer .ptr.passed .ptr-timer { opacity: .45; }
@@ -1558,7 +1571,55 @@ body:has(.notice-bar) .appbar { margin-top: 4.2rem; }
     /* On a phone the actions go under the identity rather than squeezing the name into two characters. */
     .player-row .pr-id { flex: 1 1 100%; order: 1; }
     .player-row .pr-actions { flex: 1 1 100%; order: 2; }
+    /* With the points shown they stay on the name's line — the number is what you glance at. */
+    .player-row:has(.pr-vp) .pr-id { flex: 1 1 0; }
+    .player-row .pr-vp { order: 1; }
 }
+/* Victory points in the player list: a big number you can tap for the breakdown. A <button>, so it sets its own
+   colour (a button does not inherit it — see CLAUDE.md). */
+.player-row .pr-vp { appearance: none; background: var(--panel-2); border: 1px solid var(--panel-border);
+    border-radius: 10px; padding: .25rem .6rem; cursor: pointer; color: var(--gold); font-family: 'Orbitron', sans-serif;
+    display: inline-flex; align-items: baseline; gap: .1rem; line-height: 1; }
+.player-row .pr-vp:hover { border-color: var(--gold-dim); }
+.player-row .pr-vp-num { font-size: 1.6rem; }
+.player-row .pr-vp-goal { font-size: .8rem; color: var(--text-faint); }
+.player-row .pr-vp.won { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold), 0 0 14px rgba(217,176,74,.45); }
+.player-row.eliminated > :not(.pr-actions) { opacity: .45; filter: saturate(.4); }
+.pr-points-toggle { margin-top: .9rem; }
+
+/* The points popup: the breakdown as rows (source · points · remove), then the way to add one. */
+.points-modal { width: min(640px, 96vw); }
+.points-modal .modal-head { display: flex; align-items: center; gap: .7rem; }
+.points-modal .pm-total { font-family: 'Orbitron', sans-serif; color: var(--gold); font-size: 2rem; line-height: 1; }
+.points-modal .pm-goal { font-size: .45em; color: var(--text-faint); margin-left: .1em; }
+.pm-rows { display: flex; flex-direction: column; gap: .25rem; margin-bottom: .9rem; }
+.pm-row { display: grid; grid-template-columns: 1fr auto 2.2rem; align-items: center; gap: .6rem;
+    padding: .35rem .5rem; border-radius: 8px; background: var(--panel-2); }
+.pm-row .pm-src { min-width: 0; }
+.pm-row .pm-round { font-size: .75rem; margin-left: .35rem; }
+.pm-row .pm-pts { font-family: 'Orbitron', sans-serif; color: var(--gold); text-align: right; }
+.pm-row .pm-pts.neg { color: var(--danger, #e06666); }
+.pm-add-title { margin: .4rem 0 .5rem; font-size: .9rem; color: var(--text-dim); }
+.pm-sources { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .7rem; }
+.pm-search { width: 100%; margin-bottom: .5rem; }
+.pm-list { max-height: 40vh; overflow-y: auto; }
+.pm-hint { margin: 0 0 .5rem; font-size: .85rem; }
+.pm-amount { display: flex; align-items: center; gap: .4rem; margin-bottom: .5rem; }
+.pm-other { display: flex; gap: .5rem; }
+.pm-other input { flex: 1 1 auto; min-width: 0; }
+
+/* Taking a pass back (a bug report from 2026-09): always reachable, for your own seat and — for the host — everybody's. */
+.unpass-band { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; margin-top: .6rem;
+    border-left: 4px solid var(--text-faint); }
+.unpass-band .unpass-list { display: flex; flex-wrap: wrap; gap: .35rem; margin-left: auto; }
+
+/* Status phase: secrets are scored in the same moment, but they are not cards on the table until they are. */
+.status-secret { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; margin-top: .8rem;
+    padding-top: .7rem; border-top: 1px solid var(--panel-border); }
+
+/* Imperial's other half: the point for Mecatol Rex, above the objectives it may score. */
+.imperial-vp { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; margin-bottom: .8rem;
+    padding: .5rem .6rem; border-radius: 8px; background: var(--panel-2); border-left: 4px solid var(--gold); }
 /* ---- QR scanner ----
    The picture is the content, so it gets the width and a fixed 4:3 box: a video that resizes itself once the
    stream's real dimensions arrive makes the whole dialog jump. `object-fit: cover` fills the box whatever the

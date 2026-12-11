@@ -26,6 +26,25 @@ public static class TurnService
         return p.StrategyCards.Min(s => s.StrategyCardId);
     }
 
+    /// <summary>The players still in the game — every ORDER (turns, picks, scoring, votes) runs over these.
+    /// An eliminated player stays in <see cref="GameSession.Players"/> for the standings and the statistics.</summary>
+    public static IEnumerable<Player> InGame(GameSession s) => s.Players.Where(p => !p.Eliminated);
+
+    /// <summary>The next player still in the game clockwise (= to the left) of <paramref name="fromPlayerId"/>
+    /// in seat order, skipping that player. "If the speaker becomes eliminated, the speaker token passes to the
+    /// player to the speaker's left."</summary>
+    public static Guid? NextSeatAfter(GameSession s, Guid fromPlayerId)
+    {
+        var seated = s.Players.OrderBy(p => p.SeatOrder).ToList();
+        var idx = seated.FindIndex(p => p.Id == fromPlayerId);
+        for (var i = 1; i <= seated.Count; i++)
+        {
+            var c = seated[((idx < 0 ? 0 : idx) + i) % seated.Count];
+            if (c.Id != fromPlayerId && !c.Eliminated) return c.Id;
+        }
+        return null;
+    }
+
     /// <summary>Players ordered by initiative; those without a card sort last (by seat).</summary>
     public static List<Player> InitiativeOrder(IEnumerable<Player> players, IReadOnlyDictionary<string, int?> overrides)
         => players
@@ -35,7 +54,7 @@ public static class TurnService
 
     /// <summary>The first player to act in the action phase: lowest initiative that has not passed.</summary>
     public static Guid? FirstActive(GameSession s, IReadOnlyDictionary<string, int?> overrides)
-        => InitiativeOrder(s.Players, overrides).FirstOrDefault(p => !p.HasPassed)?.Id;
+        => InitiativeOrder(InGame(s), overrides).FirstOrDefault(p => !p.HasPassed)?.Id;
 
     /// <summary>The next player after the current active one (skipping passed players), wrapping around.</summary>
     public static Guid? NextActive(GameSession s, IReadOnlyDictionary<string, int?> overrides)
@@ -51,11 +70,11 @@ public static class TurnService
         var order = InitiativeOrder(s.Players, overrides);
         if (order.Count == 0) return null;
         var idx = order.FindIndex(p => p.Id == fromPlayerId);
-        if (idx < 0) return order.FirstOrDefault(p => !p.HasPassed)?.Id;
+        if (idx < 0) return order.FirstOrDefault(p => !p.HasPassed && !p.Eliminated)?.Id;
         for (var i = 1; i <= order.Count; i++)
         {
             var c = order[(idx + i) % order.Count];
-            if (!c.HasPassed) return c.Id;
+            if (c.Id != fromPlayerId && !c.HasPassed && !c.Eliminated) return c.Id;
         }
         return null;
     }
@@ -66,12 +85,12 @@ public static class TurnService
     /// impossible to see who still owed a decision.
     /// </summary>
     public static Guid? CurrentScorer(GameSession s, IReadOnlyDictionary<string, int?> overrides)
-        => InitiativeOrder(s.Players, overrides).FirstOrDefault(p => !p.StatusDone)?.Id;
+        => InitiativeOrder(InGame(s), overrides).FirstOrDefault(p => !p.StatusDone)?.Id;
 
     /// <summary>Players in pick/agenda order: starting with the speaker, then clockwise by seat.</summary>
     public static List<Player> SeatOrderFromSpeaker(GameSession s)
     {
-        var seated = s.Players.OrderBy(p => p.SeatOrder).ToList();
+        var seated = InGame(s).OrderBy(p => p.SeatOrder).ToList();
         if (seated.Count == 0) return seated;
         var start = s.SpeakerPlayerId is Guid sp ? seated.FindIndex(p => p.Id == sp) : 0;
         if (start < 0) start = 0;
@@ -105,7 +124,7 @@ public static class TurnService
 
     private static Guid? Step(GameSession s, IReadOnlyDictionary<string, int?> overrides, int dir)
     {
-        var order = InitiativeOrder(s.Players, overrides).Where(p => !p.HasPassed).ToList();
+        var order = InitiativeOrder(InGame(s), overrides).Where(p => !p.HasPassed).ToList();
         if (order.Count == 0)
         {
             return null;

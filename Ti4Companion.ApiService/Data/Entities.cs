@@ -24,6 +24,15 @@ public class GameSession
     public GamePhase Phase { get; set; } = GamePhase.Setup;
     public Guid? SpeakerPlayerId { get; set; }
     public Guid? ActivePlayerId { get; set; }
+
+    /// <summary>
+    /// The turn that is running right now began because THIS player passed (null = it began some other way).
+    /// It is what lets a pass be taken back properly (a bug report from 2026-09): a player who passed by mistake gets the
+    /// turn back only while nothing has happened since — the next player has not played a strategy action, the
+    /// host has not moved the turn on. Every other way a turn changes clears it. Kept as state rather than read
+    /// back out of the match log, because two entries written in the same request can carry the same timestamp.
+    /// </summary>
+    public Guid? TurnHandedOverBy { get; set; }
     /// <summary>Strategy card whose action is currently being resolved (drives the display emphasis).</summary>
     public int? ActiveStrategyCardId { get; set; }
     /// <summary>Agenda currently up for a vote, or null.</summary>
@@ -61,9 +70,23 @@ public class GameSession
     /// excluded from the statistics.</summary>
     public bool Paused { get; set; }
 
-    /// <summary>Time budget per player per round in seconds; <c>0</c> (the default) means no turn timer.
-    /// Purely informational — running out is signalled, never enforced.</summary>
+    /// <summary>Time budget per player per round in seconds, used by <see cref="TurnTimerMode.Countdown"/>.
+    /// Purely informational — running out is signalled, never enforced. Kept even while the mode is
+    /// something else, so switching back restores the budget the table had.</summary>
     public int TurnTimerSeconds { get; set; }
+
+    /// <summary>What the turn clock shows: off, a countdown against <see cref="TurnTimerSeconds"/>, or a
+    /// stopwatch with no limit. Before this existed, "a timer is running" meant <c>TurnTimerSeconds &gt; 0</c>;
+    /// the migration set <see cref="TurnTimerMode.Countdown"/> wherever that held.</summary>
+    public TurnTimerMode TurnTimerMode { get; set; }
+
+    /// <summary>Show each player's victory points (public objectives + <see cref="PlayerPointEntry"/> rows)
+    /// on the control views and the wall. A table option, on for new sessions.</summary>
+    public bool TrackVictoryPoints { get; set; } = true;
+
+    /// <summary>Points to win: 10 for the standard game, 14 for the long one. Only ever SIGNALLED — reaching it
+    /// lights the player up, the app does not end anything.</summary>
+    public int VictoryPointGoal { get; set; } = GameRules.DefaultVictoryPointGoal;
 
     /// <summary>Strategy cards per player per round: <c>0</c> (default) follows the printed rule, <c>1</c>
     /// or <c>2</c> pin it. See <see cref="GameRules.StrategyCardsPerPlayer"/>.</summary>
@@ -207,8 +230,48 @@ public class Player
     public int Influence { get; set; }
     public string? DeviceToken { get; set; }
 
+    /// <summary>
+    /// Out of the game (the host said so). An eliminated player stays in the session — in the standings, the
+    /// statistics and the summary — but leaves every ORDER: turns, strategy picks, the status-phase scorer,
+    /// votes, the technology prompt. Deleting the seat instead is what wedged a table (a bug report from 2026-09): the
+    /// player was the active one and the speaker, both pointers went to null, and the action view had no way out.
+    /// <para>
+    /// They still COUNT for "strategy cards per player": the rules say a game that started with five or more
+    /// players keeps taking one card each after an elimination, which is exactly what counting the seats that
+    /// were there at the start gives (a four-player start keeps two each either way).
+    /// </para></summary>
+    public bool Eliminated { get; set; }
+
     public List<PlayerStrategyCard> StrategyCards { get; set; } = new();
     public List<PlayerTechnology> Technologies { get; set; } = new();
+    public List<PlayerPointEntry> PointEntries { get; set; } = new();
+}
+
+/// <summary>
+/// One victory point (or several, or a lost one) that does NOT come from a public objective: a scored secret,
+/// Support for the Throne, the custodians, Imperial, an agenda, a relic, or anything else the table types in.
+/// Public objectives are counted from <see cref="ObjectiveScore"/>; the total is the sum of both (see
+/// <c>VictoryPoints</c>). Losing a point is deleting its row — Support for the Throne going back, a relic
+/// changing hands — so the list always reads as "what this player holds right now".
+/// </summary>
+public class PlayerPointEntry
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid SessionId { get; set; }
+    public Guid PlayerId { get; set; }
+    public Player? Player { get; set; }
+    public PointSource Source { get; set; }
+    /// <summary>Loose content reference: the secret objective / agenda / relic / promissory note slug.</summary>
+    public string? RefId { get; set; }
+    /// <summary>Whose card it is, where that matters: the player whose Support for the Throne this is. When that
+    /// player is eliminated, their notes go back into the box — and this point with them.</summary>
+    public Guid? FromPlayerId { get; set; }
+    /// <summary>Free text the table typed (for <see cref="PointSource.Other"/>, or a note on any other).</summary>
+    public string? Label { get; set; }
+    /// <summary>Usually 1; may be negative (an agenda that takes a point away).</summary>
+    public int Points { get; set; }
+    public int Round { get; set; }
+    public DateTimeOffset CreatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
 }
 
 public class PlayerStrategyCard
@@ -343,6 +406,7 @@ public class SessionSummary
     public Expansion ActiveExpansions { get; set; }
     public Language DefaultLanguage { get; set; }
     public int TurnTimerSeconds { get; set; }
+    public TurnTimerMode TurnTimerMode { get; set; }
     public int StrategyCardsPerPlayer { get; set; }
     /// <summary>Which Red Tape variant the table played (0 = none). Was a bool while there was only one.</summary>
     public RedTapeVariant RedTapeVariant { get; set; }
@@ -373,6 +437,8 @@ public class SessionSummaryPlayer
     public int SeatOrder { get; set; }
     public int Points { get; set; }
     public int TechnologyCount { get; set; }
+    /// <summary>The player was eliminated before the game ended.</summary>
+    public bool Eliminated { get; set; }
 
     /// <summary>
     /// Time this player spent on turn, in seconds — the same figure the in-game statistics show, computed

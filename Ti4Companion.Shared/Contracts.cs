@@ -184,7 +184,19 @@ public record PlayerDto(
     /// <summary>Strategy action: this player is taking the secondary and hasn't finished — their clock runs.</summary>
     bool SecondaryPending = false,
     /// <summary>Technology action: this player still owes an entry, so the table's clock stands still.</summary>
-    bool TechPromptPending = false);
+    bool TechPromptPending = false,
+    /// <summary>Out of the game: still in the standings, no longer in any order (turns, picks, votes).</summary>
+    bool Eliminated = false,
+    /// <summary>Total victory points: public objectives scored + every <see cref="PointEntries"/> row. Computed
+    /// server-side in one place, so the wall, the control views and the archived summary cannot disagree.</summary>
+    int VictoryPoints = 0,
+    /// <summary>Points that are not public objectives (secret, Support for the Throne, custodians, …).</summary>
+    IReadOnlyList<PointEntryDto>? PointEntries = null);
+
+/// <summary>One victory point entry that is not a public objective. <paramref name="RefId"/> is the content slug
+/// (secret objective / agenda / relic / promissory note), <paramref name="FromPlayerId"/> whose card it is
+/// (Support for the Throne), <paramref name="Label"/> free text.</summary>
+public record PointEntryDto(Guid Id, PointSource Source, string? RefId, Guid? FromPlayerId, string? Label, int Points, int Round);
 
 /// <summary><paramref name="CustomName"/>/<paramref name="CustomPoints"/> are set for an objective added
 /// by hand (e.g. a secret made public via "Classified Document Leaks") rather than from the content set.</summary>
@@ -293,7 +305,14 @@ public record SessionStateDto(
     /// this existed, the displaced device kept a session that looked completely alive and silently did
     /// nothing, because the server no longer recognised it as that player.
     /// </para></summary>
-    Guid? CallerPlayerId = null);
+    Guid? CallerPlayerId = null,
+    /// <summary>What the turn clock shows (off / countdown / stopwatch). <c>TurnTimerSeconds</c> is the
+    /// countdown's budget.</summary>
+    TurnTimerMode TurnTimerMode = TurnTimerMode.Off,
+    /// <summary>Show victory points on the control views and the wall.</summary>
+    bool TrackVictoryPoints = false,
+    /// <summary>Points to win (10, 14, or what the table set). Reaching it is signalled, never enforced.</summary>
+    int VictoryPointGoal = GameRules.DefaultVictoryPointGoal);
 
 /// <summary>A single match-log event. Structured (not pre-rendered) so the client localizes it and
 /// the statistics view diffs the timeline kinds for durations. See <see cref="SessionLogKind"/>.</summary>
@@ -348,7 +367,23 @@ public record UpdateSessionRequest(
     /// timer is on, which is also the only time the option is offered.</summary>
     bool? TrackSecondaryAbilities = null,
     /// <summary>Show the join QR code on the wall display (shared state — the wall is shared).</summary>
-    bool? ShowJoinQr = null);
+    bool? ShowJoinQr = null,
+    /// <summary>Off / countdown / stopwatch. An older client that only sends <c>TurnTimerSeconds</c> still works:
+    /// a budget then means countdown, 0 means off.</summary>
+    TurnTimerMode? TurnTimerMode = null,
+    /// <summary>Show victory points on the control views and the wall.</summary>
+    bool? TrackVictoryPoints = null,
+    /// <summary>Points to win, clamped to <see cref="GameRules.VictoryPointGoalMin"/>..<see cref="GameRules.VictoryPointGoalMax"/>.</summary>
+    int? VictoryPointGoal = null);
+
+/// <summary>Host: mark a player as out of the game (or back in, to undo a mistake).</summary>
+public record SetEliminatedRequest(bool Eliminated);
+
+/// <summary>Add a victory point entry that is not a public objective. For a secret objective the server takes the
+/// points from the card itself; otherwise <paramref name="Points"/> (non-zero, at most
+/// <see cref="GameRules.PointEntryMaxAbs"/> either way). <see cref="PointSource.Other"/> needs a
+/// <paramref name="Label"/>.</summary>
+public record AddPointsRequest(PointSource Source, int Points, string? RefId = null, Guid? FromPlayerId = null, string? Label = null);
 
 /// <summary>Red Tape variant: take the marker off an objective (or put it back).
 /// <para>

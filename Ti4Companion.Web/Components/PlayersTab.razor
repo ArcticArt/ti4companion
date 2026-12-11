@@ -11,6 +11,8 @@
 *@
 @{
     var s = Store.Session!;
+    var inGame = s.Phase != GamePhase.Setup;
+    var showPoints = Store.PointsOn && inGame;
 }
 
 <div class="panel">
@@ -22,22 +24,32 @@
             var fac = Store.Faction(p.FactionId);
             var isSpeaker = s.SpeakerPlayerId == p.Id;
             var editable = Store.CanEdit(p.Id);
-            <div class="player-card player-row" style="--player-color:@p.ColorHex">
+            var reached = showPoints && !p.Eliminated && p.VictoryPoints >= s.VictoryPointGoal;
+            <div class="player-card player-row @(p.Eliminated ? "eliminated" : "")" style="--player-color:@p.ColorHex">
                 <FactionBadge Faction="fac" Size="3" Ring="@p.ColorHex" />
                 <div class="pr-id">
                     <div class="pr-name">
                         @p.Name
                         @if (p.Id == Store.MyPlayerId) { <span class="chip">@Loc["players.you"]</span> }
                         @if (p.IsHost) { <span class="chip chip-active">@Loc["host.only"]</span> }
+                        @if (p.Eliminated) { <span class="chip">@Loc["players.eliminated"]</span> }
                     </div>
                     <div class="pr-fac">@(fac is null ? "—" : Loc.Pick(fac.Name, fac.NameDe))</div>
                 </div>
+                @if (showPoints)
+                {
+                    @* The total, large — tapping it opens the breakdown (and, for your own seat or the host, the
+                       way to add a secret, Support for the Throne, …). Public objectives count by themselves. *@
+                    <button class="pr-vp @(reached ? "won" : "")" title="@Loc["points.title"]" @onclick="() => pointsFor = pid">
+                        <span class="pr-vp-num">@p.VictoryPoints</span><span class="pr-vp-goal">/@s.VictoryPointGoal</span>
+                    </button>
+                }
                 <div class="pr-actions">
                     @if (isSpeaker)
                     {
                         <span class="chip chip-active pr-speaker"><SpeakerIcon SizeCss="1.5em" /></span>
                     }
-                    else if (Store.IsHost)
+                    else if (Store.IsHost && !p.Eliminated)
                     {
                         <button class="btn pr-speaker-btn" @onclick="() => MakeSpeaker(pid)">
                             <SpeakerIcon SizeCss="1.3em" /> @Loc["players.makeSpeaker"]
@@ -59,7 +71,20 @@
             <button class="btn btn-primary" @onclick="Add">+ @Loc["players.add"]</button>
         </div>
     }
+
+    @* The table options live in setup; this one is also needed mid-game, because a session that was already
+       running when victory points arrived has no other way to switch them on (or off). *@
+    @if (Store.IsHost && inGame)
+    {
+        <label class="opt-check pr-points-toggle">
+            <input type="checkbox" checked="@Store.PointsOn" @onchange="TogglePoints" />
+            <span class="oc-box"></span>
+            <span>@string.Format(Loc["points.trackTo"], s.VictoryPointGoal)</span>
+        </label>
+    }
 </div>
+
+<PointsModal PlayerId="@pointsFor" OnClose="() => pointsFor = null" />
 
 @* Everything editable about one player, in one place. Changes are staged locally and sent on Save, so Cancel
    really does mean "forget it" — the old inline pickers wrote to the server on every tap, which left no way
@@ -100,6 +125,28 @@
 
                 @* Removing a player takes their scores and technologies with them, so it asks twice — the same
                    arm-then-confirm the Red Tape band uses, rather than a browser confirm() nobody styles. *@
+                @* Mid-game, a player who is out is ELIMINATED, not deleted: they stay in the standings and the
+                   statistics and leave every order in the game. Deleting the seat of the player who was up is what
+                   once left a table with nobody up and no way on (a bug report from 2026-09). Undoable, for a mis-tap. *@
+                @if (Store.IsHost && Store.Session!.Phase != GamePhase.Setup)
+                {
+                    <div class="pe-danger">
+                        @if (ed.Eliminated)
+                        {
+                            <button class="btn" @onclick="() => SetEliminated(false)">@Loc["players.reinstate"]</button>
+                        }
+                        else
+                        {
+                            <button class="btn @(eliminateArmed ? "btn-danger" : "btn-ghost")" @onclick="ArmOrEliminate">
+                                @(eliminateArmed ? Loc["players.eliminateConfirm"] : Loc["players.eliminate"])
+                            </button>
+                            @if (eliminateArmed)
+                            {
+                                <span class="rt-ask-warn">@Loc["players.eliminateWarn"]</span>
+                            }
+                        }
+                    </div>
+                }
                 @if (Store.IsHost && ed.Id != Store.MyPlayerId)
                 {
                     <div class="pe-danger">
@@ -132,8 +179,29 @@
     private string? draftFaction;
     private string draftColor = "";
     private bool removeArmed;
+    private bool eliminateArmed;
+
+    /// <summary>Whose points popup is open on this device (null = closed).</summary>
+    private Guid? pointsFor;
 
     private bool DraftValid => !string.IsNullOrWhiteSpace(draftName);
+
+    private async Task ArmOrEliminate()
+    {
+        if (!eliminateArmed) { eliminateArmed = true; return; }
+        await SetEliminated(true);
+    }
+
+    private async Task SetEliminated(bool eliminated)
+    {
+        if (edit is not { } ed) return;
+        await Store.Mutate(Store.Api.SetEliminatedAsync(Sid, ed.Id, eliminated));
+        CancelEdit();
+    }
+
+    private Task TogglePoints(ChangeEventArgs e)
+        => Store.Mutate(Store.Api.UpdateSessionAsync(Sid, new UpdateSessionRequest(null, null, null, null, null, null, null, null,
+            TrackVictoryPoints: e.Value is true)));
 
     private void OpenEdit(PlayerDto p)
     {
@@ -142,12 +210,14 @@
         draftFaction = p.FactionId;
         draftColor = p.ColorHex;
         removeArmed = false;
+        eliminateArmed = false;
     }
 
     private void CancelEdit()
     {
         edit = null;
         removeArmed = false;
+        eliminateArmed = false;
     }
 
     private async Task SaveEdit()

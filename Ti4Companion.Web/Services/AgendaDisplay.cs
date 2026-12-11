@@ -43,7 +43,7 @@ public static class AgendaDisplay
         switch (kind)
         {
             case ElectType.Player:
-                return store.Session?.Players.OrderBy(p => p.SeatOrder)
+                return store.InGame.OrderBy(p => p.SeatOrder)
                     .Select(p => new Candidate(p.Id.ToString(), p.Name)).ToList() ?? new List<Candidate>();
             case ElectType.StrategyCard:
                 return store.StrategyCards.OrderBy(c => c.Initiative)

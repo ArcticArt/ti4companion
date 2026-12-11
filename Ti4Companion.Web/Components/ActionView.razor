@@ -5,8 +5,13 @@
     var ordered = s.Players.OrderBy(p => p.Initiative ?? int.MaxValue).ThenBy(p => p.SeatOrder).ToList();
     var active = s.Players.FirstOrDefault(p => p.Id == s.ActivePlayerId);
     var activeCard = s.ActiveStrategyCardId is int id ? Store.Card(id) : null;
-    var allPassed = s.Players.Count > 0 && s.Players.All(p => p.HasPassed);
+    var allPassed = Store.InGame.Any() && Store.InGame.All(p => p.HasPassed);
     var host = Store.IsHost;
+    var me = Store.Me;
+    // Who could take a pass back from THIS device: the player themselves, and the host for anybody. The button
+    // used to sit only on the card of the player who is up — and a pass hands the turn on in the same request,
+    // so nobody ever saw it (a bug report from 2026-09).
+    var undoable = Store.InGame.Where(p => p.HasPassed && (host || p.Id == Store.MyPlayerId)).OrderBy(p => p.SeatOrder).ToList();
     var mine = active is not null && active.Id == Store.MyPlayerId;
     // A player controls their own turn. The host MAY control whoever is up — the server allows it ("active
     // player or host") — but only after saying so: with it always on, the host's device carried somebody
@@ -36,6 +41,31 @@
 @if (allPassed)
 {
     <div class="panel"><strong>@Loc["turn.allPassed"]</strong>@(host ? " — " + Loc["turn.endAction"] + "." : "")</div>
+}
+
+@* Taking a pass back. A player sees it for their own seat; the host sees every passed player. If the pass just
+   handed the turn on and nothing has happened since, the server gives the turn back too. *@
+@if (undoable.Count > 0)
+{
+    <div class="panel unpass-band">
+        @if (me is { HasPassed: true } && undoable.Any(p => p.Id == me.Id))
+        {
+            <span class="tp-text"><strong>@Loc["turn.youPassed"]</strong> <span class="faint">— @Loc["turn.unpassHint"]</span></span>
+        }
+        else
+        {
+            <span class="tp-text faint">@Loc["turn.passedList"]</span>
+        }
+        <div class="unpass-list">
+            @foreach (var p in undoable)
+            {
+                <button class="btn btn-sm" @onclick="() => Pass(p.Id, false)" title="@Loc["turn.unpass"]">
+                    <MaterialIcon Name="undo" />
+                    @(p.Id == Store.MyPlayerId ? Loc["turn.unpass"] : p.Name)
+                </button>
+            }
+        </div>
+    </div>
 }
 
 @* Big turn status, outside the player card. *@
@@ -168,7 +198,7 @@ else if (s.SpeakerPending)
             </div>
             <div class="modal-body">
                 <p class="faint" style="margin:0 0 .6rem;">@Loc["combat.hint"]</p>
-                <PlayerPicker Players="s.Players.Where(p => p.Id != active.Id).OrderBy(p => p.SeatOrder)"
+                <PlayerPicker Players="Store.InGame.Where(p => p.Id != active.Id).OrderBy(p => p.SeatOrder)"
                               OnPick="StartCombat" />
             </div>
             <div class="modal-actions">
@@ -246,7 +276,18 @@ else if (s.SpeakerPending)
 
 @if (active is null)
 {
-    <div class="panel" style="margin-top:1rem;"><p class="muted" style="margin:0;">@Loc["turn.noActive"]</p></div>
+    var canBeUp = Store.InGame.Where(p => !p.HasPassed).OrderBy(p => p.Initiative ?? int.MaxValue).ThenBy(p => p.SeatOrder).ToList();
+    <div class="panel" style="margin-top:1rem;">
+        <p class="muted" style="margin:0;">@Loc["turn.noActive"]</p>
+        @* The way out of any "nobody is up" state, wherever it came from. Without it the action view was a dead
+           end: no player card, no buttons, and "end of phase" only once everybody had passed (reported
+           in 2026-09: the active player's seat had been deleted). *@
+        @if (host && canBeUp.Count > 0)
+        {
+            <p class="faint" style="margin:.6rem 0 .4rem;">@Loc["turn.pickActive"]</p>
+            <PlayerPicker Players="canBeUp" OnPick="SetActive" />
+        }
+    </div>
 }
 else
 {
@@ -384,11 +425,13 @@ else
     private Task Pass(Guid playerId, bool passed)
         => Store.Mutate(Store.Api.SetPassedAsync(Sid, playerId, passed));
 
+    private Task SetActive(Guid playerId) => Store.Mutate(Store.Api.SetActivePlayerAsync(Sid, playerId));
+
     /// <summary>Who may be given the speaker token by a Politics action: everyone except the player who
     /// already holds it — "choose a player other than the speaker". Choosing yourself is allowed and is
     /// usually the point.</summary>
     private static IEnumerable<PlayerDto> Appointable(SessionStateDto s)
-        => s.Players.Where(p => p.Id != s.SpeakerPlayerId).OrderBy(p => p.SeatOrder);
+        => s.Players.Where(p => p.Id != s.SpeakerPlayerId && !p.Eliminated).OrderBy(p => p.SeatOrder);
 
     private async Task AppointSpeaker(Guid playerId)
     {

@@ -57,8 +57,19 @@ public class SessionStore(Ti4ApiClient api, BrowserStorage storage, Loc loc, Nav
     // so the log is cached here and refreshed with the session — but ONLY while the option is on, so a
     // table that doesn't use the timer pays nothing.
 
-    /// <summary>Host enabled a per-player time budget per round.</summary>
-    public bool TurnTimerEnabled => (Session?.TurnTimerSeconds ?? 0) > 0;
+    /// <summary>A turn clock is running in some form — a countdown against a budget, or a stopwatch.</summary>
+    public bool TurnTimerEnabled => (Session?.TurnTimerMode ?? TurnTimerMode.Off) != TurnTimerMode.Off;
+
+    /// <summary>The clock counts UP with no limit: nothing turns amber or red, nothing buzzes.</summary>
+    public bool TurnTimerIsStopwatch => Session?.TurnTimerMode == TurnTimerMode.Stopwatch;
+
+    /// <summary>The players still in the game. Every ORDER (turns, picks, votes, the wall's agenda arc) runs over
+    /// these; an eliminated player stays in <c>Session.Players</c> for the standings. Mirrors
+    /// <c>TurnService.InGame</c> on the server.</summary>
+    public IEnumerable<PlayerDto> InGame => Session?.Players.Where(p => !p.Eliminated) ?? Enumerable.Empty<PlayerDto>();
+
+    /// <summary>Victory points are shown (a table option, on by default).</summary>
+    public bool PointsOn => Session?.TrackVictoryPoints == true;
 
     /// <summary>Cached match log, kept fresh while <see cref="TurnTimerEnabled"/>.</summary>
     public IReadOnlyList<SessionLogEntryDto> Log { get; private set; } = Array.Empty<SessionLogEntryDto>();
@@ -92,13 +103,17 @@ public class SessionStore(Ti4ApiClient api, BrowserStorage storage, Loc loc, Nav
     /// <summary>Time each player has spent on turn in the current round, plus the live open segment.</summary>
     public MatchStats TimerStats() => MatchStats.Compute(Log, DateTimeOffset.UtcNow, CurrentPickerId);
 
-    /// <summary>Remaining budget for a player this round; null when the timer is off.</summary>
+    /// <summary>Remaining budget for a player this round; null unless a COUNTDOWN is running.</summary>
     public TimeSpan? RemainingFor(MatchStats stats, Guid playerId)
     {
-        if (Session is not { TurnTimerSeconds: > 0 } s) return null;
-        var used = stats.PerPlayerRound.TryGetValue(playerId, out var u) ? u : TimeSpan.Zero;
-        return TimeSpan.FromSeconds(s.TurnTimerSeconds) - used;
+        if (Session is not { TurnTimerMode: TurnTimerMode.Countdown, TurnTimerSeconds: > 0 } s) return null;
+        return TimeSpan.FromSeconds(s.TurnTimerSeconds) - UsedThisRound(stats, playerId);
     }
+
+    /// <summary>Time a player has been on turn this round (pauses, combats, secondaries and the technology
+    /// prompt already taken out) — what the stopwatch shows.</summary>
+    public static TimeSpan UsedThisRound(MatchStats stats, Guid playerId)
+        => stats.PerPlayerRound.TryGetValue(playerId, out var u) ? u : TimeSpan.Zero;
 
     private async Task RefreshLogAsync()
     {
@@ -159,8 +174,8 @@ public class SessionStore(Ti4ApiClient api, BrowserStorage storage, Loc loc, Nav
         get
         {
             var s = Session;
-            if (s is null || s.Players.Count == 0) return null;
-            var seated = s.Players.OrderBy(p => p.SeatOrder).ToList();
+            if (s is null || !InGame.Any()) return null;
+            var seated = InGame.OrderBy(p => p.SeatOrder).ToList();
             var start = s.SpeakerPlayerId is Guid sp ? seated.FindIndex(p => p.Id == sp) : 0;
             if (start < 0) start = 0;
             var order = Enumerable.Range(0, seated.Count).Select(i => seated[(start + i) % seated.Count]).ToList();
@@ -177,7 +192,7 @@ public class SessionStore(Ti4ApiClient api, BrowserStorage storage, Loc loc, Nav
     /// <summary>Every player has their allotment, or the cards have run out — the action phase may begin.
     /// Same helper the server gates with, so the button is never offered where the server would refuse.</summary>
     public bool StrategyPickDone => Session is { } s
-        && GameRules.StrategyPickDone(s.Players.Select(p => p.StrategyCards.Count).ToList(), s.StrategyCardsPerPlayer);
+        && GameRules.StrategyPickDone(InGame.Select(p => p.StrategyCards.Count).ToList(), s.StrategyCardsPerPlayer, s.Players.Count);
 
     /// <summary>Status phase: whose turn it is to score (initiative order), from the server.</summary>
     public Guid? StatusScorerId => Session?.StatusScorerId;
@@ -268,8 +283,8 @@ public class SessionStore(Ti4ApiClient api, BrowserStorage storage, Loc loc, Nav
     public IReadOnlyList<PlayerDto> AgendaOrder()
     {
         var s = Session;
-        if (s is null || s.Players.Count == 0) return Array.Empty<PlayerDto>();
-        var seated = s.Players.OrderBy(p => p.SeatOrder).ToList();
+        if (s is null || !InGame.Any()) return Array.Empty<PlayerDto>();
+        var seated = InGame.OrderBy(p => p.SeatOrder).ToList();
         var spIdx = s.SpeakerPlayerId is Guid sp ? seated.FindIndex(p => p.Id == sp) : -1;
         // Base: seat order, but start just after the speaker so the speaker ends up last (if one is set).
         var order = spIdx < 0

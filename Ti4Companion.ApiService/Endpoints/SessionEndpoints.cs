@@ -63,6 +63,10 @@ public static class SessionEndpoints
         g.MapPatch("/{id:guid}/players/{playerId:guid}", UpdatePlayer);
         g.MapDelete("/{id:guid}/players/{playerId:guid}", RemovePlayer);
         g.MapPost("/{id:guid}/players/{playerId:guid}/pass", SetPassed);
+        g.MapPost("/{id:guid}/players/{playerId:guid}/eliminate", SetEliminated);   // host: out of the game (or back in)
+        // Victory points that are not public objectives (secret, Support for the Throne, custodians, …).
+        g.MapPost("/{id:guid}/players/{playerId:guid}/points", AddPoints);
+        g.MapDelete("/{id:guid}/players/{playerId:guid}/points/{entryId:guid}", RemovePoints);
         g.MapPost("/{id:guid}/players/{playerId:guid}/influence", SetInfluence); // agenda-phase influence (self/host)
 
         // ---- Strategy cards (per player) ----
@@ -239,9 +243,24 @@ public static class SessionEndpoints
         // Turn timer: 0 = off, otherwise clamped to a sane 10 s … 2 h budget per player per round. The setup
         // field lets the host type minutes, so it offers exactly these bounds (see GameRules).
         if (req.TurnTimerSeconds is { } tt)
+        {
             session.TurnTimerSeconds = tt <= 0
                 ? 0
                 : Math.Clamp(tt, GameRules.TurnTimerMinSeconds, GameRules.TurnTimerMaxSeconds);
+            // An older client only knows the budget: a budget switches the countdown on, 0 switches the clock
+            // off. A client that sends the mode as well overrides this just below.
+            if (req.TurnTimerMode is null)
+                session.TurnTimerMode = session.TurnTimerSeconds > 0 ? TurnTimerMode.Countdown : TurnTimerMode.Off;
+        }
+        if (req.TurnTimerMode is { } tm && Enum.IsDefined(tm))
+        {
+            session.TurnTimerMode = tm;
+            // A countdown needs a budget to count down from; keep the one the table had, else ten minutes.
+            if (tm == TurnTimerMode.Countdown && session.TurnTimerSeconds <= 0) session.TurnTimerSeconds = 600;
+        }
+        if (req.TrackVictoryPoints is not null) session.TrackVictoryPoints = req.TrackVictoryPoints.Value;
+        if (req.VictoryPointGoal is { } goal)
+            session.VictoryPointGoal = Math.Clamp(goal, GameRules.VictoryPointGoalMin, GameRules.VictoryPointGoalMax);
         // Strategy cards per player: only 0 (automatic), 1 or 2 are meaningful.
         if (req.StrategyCardsPerPlayer is { } cpp)
             session.StrategyCardsPerPlayer = cpp is 1 or 2 ? cpp : 0;
@@ -260,7 +279,7 @@ public static class SessionEndpoints
         if (req.TrackSecondaryAbilities is not null) session.TrackSecondaryAbilities = req.TrackSecondaryAbilities.Value;
         // Turning the timer off takes the secondary round with it — it has nothing left to measure, and an
         // option left on that silently does nothing is worse than one that visibly turns itself off.
-        if (session.TurnTimerSeconds <= 0) session.TrackSecondaryAbilities = false;
+        if (!ClockOn(session)) session.TrackSecondaryAbilities = false;
         if (req.ShowJoinQr is not null) session.ShowJoinQr = req.ShowJoinQr.Value;
 
         return await SaveAndReturn(db, hub, session, ct);
@@ -345,8 +364,8 @@ public static class SessionEndpoints
         // Every player must have taken their full strategy-card allotment first (printed rule unless the
         // table pinned a count) — or the eight cards must be gone, which is the only way a five-player table
         // playing "two each" can ever get here. See GameRules.StrategyPickDone.
-        if (!GameRules.StrategyPickDone(session.Players.Select(p => p.StrategyCards.Count).ToList(),
-                                        session.StrategyCardsPerPlayer))
+        if (!GameRules.StrategyPickDone(TurnService.InGame(session).Select(p => p.StrategyCards.Count).ToList(),
+                                        session.StrategyCardsPerPlayer, session.Players.Count))
             return Results.BadRequest(new { error = "All players must pick their strategy card(s) first." });
 
         // Trade goods are settled only now (start of the action phase): each player collects the
@@ -383,6 +402,7 @@ public static class SessionEndpoints
         var overrides = FactionInitiative.Overrides;
         session.Phase = GamePhase.Action;
         session.ActiveStrategyCardId = null;
+        session.TurnHandedOverBy = null;
         session.ActivePlayerId = TurnService.FirstActive(session, overrides);
         // "In Round 1, do this right after the Strategy Phase" — this is that moment. Later rounds get it
         // when the status phase ends.
@@ -398,11 +418,12 @@ public static class SessionEndpoints
         var session = await LoadGraphAsync(db, id, ct);
         if (session is null) return Results.NotFound();
         if (!CallerIsHost(session, http)) return Forbidden();
-        if (session.Players.Any(p => !p.HasPassed))
+        if (TurnService.InGame(session).Any(p => !p.HasPassed))
             return Results.BadRequest(new { error = "All players must pass before ending the action phase." });
 
         session.Phase = GamePhase.Status;
         session.ActivePlayerId = null;
+        session.TurnHandedOverBy = null;
         session.ActiveStrategyCardId = null;
         // End of the phase bounds all three: no clock keeps running into the status phase, a combat nobody
         // ended can't keep it stopped, and a Politics appointment nobody made can't block the rest of the
@@ -470,6 +491,7 @@ public static class SessionEndpoints
         session.CurrentRound += 1;
         session.Phase = GamePhase.Strategy;
         session.ActivePlayerId = null;
+        session.TurnHandedOverBy = null;
         session.ActiveStrategyCardId = null;
         session.SpeakerPending = false;
         session.CurrentAgendaId = null;
@@ -511,6 +533,8 @@ public static class SessionEndpoints
         {
             CloseSecondaries(db, session, GetCaller(session, http)?.Id);
             CloseTechPrompt(db, session, GetCaller(session, http)?.Id);
+            // The player who is up has DONE something: a pass that handed them the turn can no longer take it back.
+            session.TurnHandedOverBy = null;
         }
         session.ActiveStrategyCardId = req.StrategyCardId;
         // Politics: the appointment is the card. Playing it arms the block on ending the turn; taking the
@@ -524,6 +548,7 @@ public static class SessionEndpoints
         var session = await LoadGraphAsync(db, id, ct);
         if (session is null) return Results.NotFound();
         if (!CallerIsHost(session, http)) return Forbidden(); // jumping the active player is a host takeover
+        session.TurnHandedOverBy = null;
         session.ActivePlayerId = req.PlayerId;
         if (req.PlayerId is Guid p) Log(db, session, http, SessionLogKind.TurnChange, target: p);
         return await SaveAndReturn(db, hub, session, ct);
@@ -554,6 +579,7 @@ public static class SessionEndpoints
         OpenSecondaries(db, session, GetCaller(session, http)?.Id);
         RaiseTechPromptWithoutRound(db, session);
         NotifyTechPrompt(session, push);
+        session.TurnHandedOverBy = null;    // the turn moved on the ordinary way
         session.ActivePlayerId = TurnService.NextActive(session, overrides);
         session.ActiveStrategyCardId = null; // a new turn begins → close any played-action highlight
         if (session.ActivePlayerId is Guid next) Log(db, session, http, SessionLogKind.TurnChange, target: next);
@@ -567,6 +593,7 @@ public static class SessionEndpoints
         if (session is null) return Results.NotFound();
         if (!CallerCanActFor(session, http, session.ActivePlayerId ?? Guid.Empty)) return Forbidden();
         var overrides = FactionInitiative.Overrides;
+        session.TurnHandedOverBy = null;
         session.ActivePlayerId = TurnService.PreviousActive(session, overrides);
         session.ActiveStrategyCardId = null; // a new turn begins → close any played-action highlight
         if (session.ActivePlayerId is Guid prev) Log(db, session, http, SessionLogKind.TurnChange, target: prev);
@@ -671,7 +698,7 @@ public static class SessionEndpoints
         return await SaveAndReturn(db, hub, session, ct);
     }
 
-    private static async Task<IResult> RemovePlayer(Guid id, Guid playerId, Ti4DbContext db, IHubContext<SessionHub> hub, HttpContext http, CancellationToken ct)
+    private static async Task<IResult> RemovePlayer(Guid id, Guid playerId, Ti4DbContext db, IHubContext<SessionHub> hub, HttpContext http, PushService push, CancellationToken ct)
     {
         var session = await LoadGraphAsync(db, id, ct);
         var player = session?.Players.FirstOrDefault(p => p.Id == playerId);
@@ -679,11 +706,105 @@ public static class SessionEndpoints
         // Host removes anyone; a non-host may remove only themselves (leave).
         if (!CallerCanActFor(session, http, playerId)) return Forbidden();
 
+        // Once the game runs, everything that points at the seat moves on first. It used to just null the active
+        // player and the speaker, which left the action view with no active player, no buttons and no way out
+        // (a bug report from 2026-09). In setup the speaker is a deliberate choice the host makes on its own step, so
+        // there it is left empty for the host to pick again rather than handed to the next seat.
+        if (session.Phase != GamePhase.Setup)
+            HandOverSeat(db, session, player, GetCaller(session, http)?.Id, push);
+        else
+        {
+            if (session.ActivePlayerId == playerId) session.ActivePlayerId = null;
+            if (session.SpeakerPlayerId == playerId) session.SpeakerPlayerId = null;
+        }
         session.Players.Remove(player);
-        if (session.ActivePlayerId == playerId) session.ActivePlayerId = null;
-        if (session.SpeakerPlayerId == playerId) session.SpeakerPlayerId = null;
+        Log(db, session, http, SessionLogKind.PlayerRemove, target: playerId, detail: player.Name);
 
         return await SaveAndReturn(db, hub, session, ct);
+    }
+
+    // Host: this player is out of the game (or, to undo a mistake, back in). Unlike removing the seat, the player
+    // stays in the standings, the statistics and the summary — they only leave every order in the game.
+    private static async Task<IResult> SetEliminated(Guid id, Guid playerId, SetEliminatedRequest req, Ti4DbContext db, IHubContext<SessionHub> hub, HttpContext http, PushService push, CancellationToken ct)
+    {
+        var session = await LoadGraphAsync(db, id, ct);
+        var player = session?.Players.FirstOrDefault(p => p.Id == playerId);
+        if (session is null || player is null) return Results.NotFound();
+        if (!CallerIsHost(session, http)) return Forbidden();
+        if (session.Phase == GamePhase.Setup)
+            return Results.BadRequest(new { error = "Nobody can be eliminated before the game starts — remove the seat instead." });
+        if (req.Eliminated == player.Eliminated) return await SaveAndReturn(db, hub, session, ct);   // already so
+
+        if (req.Eliminated)
+        {
+            if (TurnService.InGame(session).Count() <= 1)
+                return Results.BadRequest(new { error = "At least one player has to stay in the game." });
+            HandOverSeat(db, session, player, GetCaller(session, http)?.Id, push);
+            player.Eliminated = true;
+            Log(db, session, http, SessionLogKind.PlayerEliminated, target: playerId);
+        }
+        else
+        {
+            player.Eliminated = false;
+            // Back in mid-action phase with no strategy card: they cannot take a turn, and a player who has not
+            // passed would block "end of the action phase" for the whole table. The host can still undo the pass.
+            if (session.Phase == GamePhase.Action) player.HasPassed = true;
+            Log(db, session, http, SessionLogKind.PlayerReinstated, target: playerId);
+        }
+        return await SaveAndReturn(db, hub, session, ct);
+    }
+
+    /// <summary>
+    /// A player leaves the game (eliminated, or their seat deleted mid-game): everything that points at them
+    /// moves on BEFORE they leave the orders, so the table can always carry on.
+    /// <list type="bullet">
+    /// <item>The turn goes to the next player in initiative order — computed while they still hold their cards,
+    /// so "next" is next from their own place.</item>
+    /// <item>The speaker token passes to the player on the speaker's left (rules: Elimination).</item>
+    /// <item>Their strategy cards go back to the common play area, their vote is dropped, a combat or a
+    /// secondary round or a technology prompt they were part of ends.</item>
+    /// <item>Their promissory notes go back into the box "even if another player has them" — so a Support for
+    /// the Throne of theirs that someone else held stops counting.</item>
+    /// </list></summary>
+    private static void HandOverSeat(Ti4DbContext db, GameSession s, Player leaving, Guid? actor, PushService push)
+    {
+        var overrides = FactionInitiative.Overrides;
+        if (s.ActivePlayerId == leaving.Id)
+        {
+            CloseCombat(db, s, actor);
+            CloseTechPrompt(db, s, actor);
+            CloseSecondaries(db, s, actor);
+            s.SpeakerPending = false;
+            s.ActiveStrategyCardId = null;
+            s.TurnHandedOverBy = null;
+            s.ActivePlayerId = TurnService.NextActiveAfter(s, overrides, leaving.Id);
+            if (s.ActivePlayerId is Guid next) Log(db, s, SessionLogKind.TurnChange, actor, target: next);
+            NotifyTurn(s, push);
+        }
+        if (s.SpeakerPlayerId == leaving.Id)
+        {
+            s.SpeakerPlayerId = TurnService.NextSeatAfter(s, leaving.Id);
+            if (s.SpeakerPlayerId is Guid sp) Log(db, s, SessionLogKind.SpeakerSet, actor, target: sp);
+        }
+        if (s.CombatAId == leaving.Id || s.CombatBId == leaving.Id) CloseCombat(db, s, actor);
+        if (s.SecondaryOwnerId == leaving.Id) CloseSecondaries(db, s, actor);
+        if (leaving.SecondaryPending)
+        {
+            leaving.SecondaryPending = false;
+            Log(db, s, SessionLogKind.SecondaryDone, actor, target: leaving.Id);
+        }
+        if (s.TechPromptOwnerId == leaving.Id) CloseTechPrompt(db, s, actor);
+        leaving.TechPromptPending = false;
+        if (s.TechPromptOpen && TurnService.InGame(s).Where(p => p.Id != leaving.Id).All(p => !p.TechPromptPending))
+            CloseTechPrompt(db, s, actor);
+        s.AgendaVotes.RemoveAll(v => v.PlayerId == leaving.Id);
+        leaving.StrategyCards.Clear();
+        foreach (var holder in s.Players.Where(p => p.Id != leaving.Id))
+            foreach (var e in holder.PointEntries.Where(e => e.FromPlayerId == leaving.Id).ToList())
+            {
+                holder.PointEntries.Remove(e);
+                Log(db, s, SessionLogKind.PointsRemove, actor, target: holder.Id, detail: $"{(int)e.Source}|{e.Points}|{e.RefId}");
+            }
     }
 
     private static async Task<IResult> SetPassed(Guid id, Guid playerId, SetPassedRequest req, Ti4DbContext db, IHubContext<SessionHub> hub, HttpContext http, PushService push, CancellationToken ct)
@@ -717,12 +838,85 @@ public static class SessionEndpoints
             }
             session.ActivePlayerId = TurnService.NextActiveAfter(session, overrides, playerId);
             session.ActiveStrategyCardId = null; // a new turn begins → close any played-action highlight
+            // Remember whose pass started this turn, so a pass made by mistake can be taken back with the turn.
+            session.TurnHandedOverBy = playerId;
             if (session.ActivePlayerId is Guid nxt) Log(db, session, http, SessionLogKind.TurnChange, target: nxt);
                 NotifyTurn(session, push);
             return await SaveAndReturn(db, hub, session, ct, overrides);
         }
 
+        // Taking a pass back (a bug report, 2026-09: "when a player passes by mistake they cannot undo"). The route
+        // always allowed it, but the button only sat on the card of the player who is UP — and a pass hands the
+        // turn on in the same request, so nobody ever saw it. Now the player gets the turn back as well, as long
+        // as the turn their pass started has not really begun: the next player has not played a strategy
+        // action, nobody has moved the turn on (both clear TurnHandedOverBy). With everybody passed there is no
+        // turn running at all, so it comes back too. Otherwise they are simply back in the order.
+        if (!player.HasPassed) return await SaveAndReturn(db, hub, session, ct);
         player.HasPassed = false;
+        Log(db, session, http, SessionLogKind.Unpass, target: playerId);
+        if (session.Phase == GamePhase.Action && !player.Eliminated
+            && (session.ActivePlayerId is null || session.TurnHandedOverBy == playerId))
+        {
+            session.ActivePlayerId = playerId;
+            session.ActiveStrategyCardId = null;
+            session.TurnHandedOverBy = null;
+            Log(db, session, http, SessionLogKind.TurnChange, target: playerId);
+        }
+        return await SaveAndReturn(db, hub, session, ct);
+    }
+
+    // ---- Victory points (everything that is not a public objective) ----
+
+    // Self or host, like technologies: it is the player's own scoreboard, and the host runs the table.
+    private static async Task<IResult> AddPoints(Guid id, Guid playerId, AddPointsRequest req, Ti4DbContext db, IHubContext<SessionHub> hub, HttpContext http, CancellationToken ct)
+    {
+        var session = await LoadGraphAsync(db, id, ct);
+        var player = session?.Players.FirstOrDefault(p => p.Id == playerId);
+        if (session is null || player is null) return Results.NotFound();
+        if (!CallerCanActFor(session, http, playerId)) return Forbidden();
+        if (!Enum.IsDefined(req.Source)) return Results.BadRequest(new { error = "Unknown source." });
+
+        var refId = ClampId(req.RefId);
+        var points = req.Points;
+        if (req.Source == PointSource.SecretObjective)
+        {
+            // A scored secret lies face-up, so it is named — and it can only be scored once, by anybody.
+            if (string.IsNullOrWhiteSpace(refId) || ObjectivePoints.StageOf(refId) != ObjectiveStage.Secret)
+                return Results.BadRequest(new { error = "Pick a secret objective." });
+            if (session.Players.Any(p => p.PointEntries.Any(e => e.Source == PointSource.SecretObjective && e.RefId == refId)))
+                return Results.BadRequest(new { error = "That secret objective has already been scored." });
+            // What it is worth is printed on the card, not up to the client.
+            points = ObjectivePoints.Points.TryGetValue(refId!, out var printed) ? printed : 1;
+        }
+        if (points == 0 || Math.Abs(points) > GameRules.PointEntryMaxAbs)
+            return Results.BadRequest(new { error = $"Between -{GameRules.PointEntryMaxAbs} and {GameRules.PointEntryMaxAbs}, and not 0." });
+        if (req.FromPlayerId is Guid from
+            && (from == playerId || session.Players.All(p => p.Id != from)))
+            return Results.BadRequest(new { error = "Pick another player." });
+        var label = string.IsNullOrWhiteSpace(req.Label) ? null : Clamp(req.Label!);
+        if (req.Source == PointSource.Other && label is null)
+            return Results.BadRequest(new { error = "Say what the point is for." });
+
+        player.PointEntries.Add(new PlayerPointEntry
+        {
+            SessionId = session.Id, PlayerId = playerId, Source = req.Source, RefId = refId,
+            FromPlayerId = req.FromPlayerId, Label = label, Points = points, Round = session.CurrentRound,
+        });
+        Log(db, session, http, SessionLogKind.PointsAdd, target: playerId, detail: $"{(int)req.Source}|{points}|{refId ?? label}");
+        return await SaveAndReturn(db, hub, session, ct);
+    }
+
+    // Losing a point is deleting its entry (Support for the Throne going back, a relic changing hands). Self or host.
+    private static async Task<IResult> RemovePoints(Guid id, Guid playerId, Guid entryId, Ti4DbContext db, IHubContext<SessionHub> hub, HttpContext http, CancellationToken ct)
+    {
+        var session = await LoadGraphAsync(db, id, ct);
+        var player = session?.Players.FirstOrDefault(p => p.Id == playerId);
+        if (session is null || player is null) return Results.NotFound();
+        if (!CallerCanActFor(session, http, playerId)) return Forbidden();
+        var entry = player.PointEntries.FirstOrDefault(e => e.Id == entryId);
+        if (entry is null) return Results.NotFound();
+        player.PointEntries.Remove(entry);
+        Log(db, session, http, SessionLogKind.PointsRemove, target: playerId, detail: $"{(int)entry.Source}|{entry.Points}|{entry.RefId ?? entry.Label}");
         return await SaveAndReturn(db, hub, session, ct);
     }
 
@@ -915,8 +1109,10 @@ public static class SessionEndpoints
             p.SecondaryPending = false;
             p.TechPromptPending = false;
             p.Influence = 0;
+            p.Eliminated = false;          // a new match: everybody is back at the table
             p.StrategyCards.Clear();
             p.Technologies.Clear();
+            p.PointEntries.Clear();
         }
         // Starting technologies come back from the chosen faction, exactly as they did when it was picked —
         // otherwise a reset table would sit there with a faction and no starting techs.
@@ -985,7 +1181,8 @@ public static class SessionEndpoints
         if (!isActive && !CallerIsHost(session, http)) return Forbidden();
         if (session.ActiveStrategyCardId != GameRules.PoliticsStrategyCard && !CallerIsHost(session, http))
             return Results.BadRequest(new { error = "Politics is not the running strategy action." });
-        if (session.Players.All(p => p.Id != req.PlayerId)) return Results.NotFound();
+        if (session.Players.FirstOrDefault(p => p.Id == req.PlayerId) is not { } appointed) return Results.NotFound();
+        if (appointed.Eliminated) return Results.BadRequest(new { error = "That player is out of the game." });
         // The card reads "choose a player other than the speaker", so the token has to move.
         if (session.SpeakerPlayerId == req.PlayerId)
             return Results.BadRequest(new { error = "Choose a player other than the current speaker." });
@@ -1006,11 +1203,12 @@ public static class SessionEndpoints
         var declaring = req.PlayerId ?? session.ActivePlayerId;
         if (declaring is null) return Results.BadRequest(new { error = "Nobody is up." });
         if (!CallerCanActFor(session, http, declaring.Value)) return Forbidden();
-        if (session.Players.All(p => p.Id != req.OpponentId)) return Results.NotFound();
-        if (req.OpponentId == declaring) return Results.BadRequest(new { error = "Pick another player." });
+        if (session.Players.FirstOrDefault(p => p.Id == req.OpponentId) is not { } foe) return Results.NotFound();
+        if (req.OpponentId == declaring || foe.Eliminated) return Results.BadRequest(new { error = "Pick another player." });
 
         session.CombatAId = declaring;
         session.CombatBId = req.OpponentId;
+        session.TurnHandedOverBy = null;   // a battle is play — the turn has really begun
         Log(db, session, SessionLogKind.CombatStart, declaring, target: req.OpponentId);
         return await SaveAndReturn(db, hub, session, ct);
     }
@@ -1058,7 +1256,7 @@ public static class SessionEndpoints
         // round closes: each player's pending flag is cleared as they tick themselves off, and the last one
         // out closes the round. Doing it properly needs one more per-player flag ("took the secondary this
         // round"); see the note in CLAUDE.md before adding it.
-        foreach (var p in session.Players) p.TechPromptPending = true;
+        foreach (var p in TurnService.InGame(session)) p.TechPromptPending = true;
         Log(db, session, SessionLogKind.TechPromptOpen, owner, detail: card.ToString());
     }
 
@@ -1183,7 +1381,7 @@ public static class SessionEndpoints
         // Its own option now, because "the popup never came" is exactly how the old timer-only gate read from
         // the table's side. Still requires the timer: the round's whole purpose is separating decision time on
         // a secondary from time on turn, and there is no clock to separate without it.
-        if (!session.TrackSecondaryAbilities || session.TurnTimerSeconds <= 0) return;
+        if (!session.TrackSecondaryAbilities || !ClockOn(session)) return;
         if (session.ActiveStrategyCardId is not int card) return;
         if (session.SecondaryCardId is not null) return;        // one is still running
         session.SecondaryCardId = card;
@@ -1241,9 +1439,16 @@ public static class SessionEndpoints
         session.SecondaryOwnerId = null;
     }
 
-    /// <summary>The strategy-card allotment for this table: the printed rule unless the host pinned a count.</summary>
+    /// <summary>The strategy-card allotment for this table: the printed rule unless the host pinned a count.
+    /// Counted over EVERY seat, eliminated players included — "if a game that started with five or more players
+    /// becomes a game with four or fewer players due to elimination, the players continue to select only one
+    /// strategy card".</summary>
     private static int MaxCards(GameSession s)
         => GameRules.StrategyCardsPerPlayer(s.Players.Count, s.StrategyCardsPerPlayer);
+
+    /// <summary>A turn clock is running in some form (countdown or stopwatch). The secondary round only makes
+    /// sense with one — it exists to separate decision time on a secondary from time on turn.</summary>
+    private static bool ClockOn(GameSession s) => s.TurnTimerMode != TurnTimerMode.Off;
 
     /// <summary>Tell one player that something is waiting for them — a strategy card to pick, a vote to cast,
     /// objectives to score, a technology to record, a secondary to resolve. The phone in a pocket is the whole
@@ -1290,7 +1495,8 @@ public static class SessionEndpoints
         var session = await LoadGraphAsync(db, id, ct);
         var player = session?.Players.FirstOrDefault(p => p.Id == playerId);
         if (session is null || player is null) return Results.NotFound();
-        if (session.TurnTimerSeconds <= 0) return Results.NoContent();     // no timer → nothing ran out
+        // Only a countdown can run out; a stopwatch has no limit to report.
+        if (session.TurnTimerMode != TurnTimerMode.Countdown || session.TurnTimerSeconds <= 0) return Results.NoContent();
         if (GetCaller(session, http) is null) return Forbidden();          // spectators don't report
         push.NotifyTimeUp(session.Id, playerId, player.Name, session.JoinCode, session.CurrentRound, session.DefaultLanguage);
         return Results.NoContent();                                        // no state change, no broadcast
@@ -1609,7 +1815,7 @@ public static class SessionEndpoints
         session.AgendaVotes.Clear();
         Log(db, session, http, SessionLogKind.AgendaStartVote, detail: req.Hidden ? "hidden" : "open");
         // Everybody votes, so everybody is told — this is the one moment the whole table owes an answer at once.
-        NotifyAll(session, push, session.Players, PushAction.Vote);
+        NotifyAll(session, push, TurnService.InGame(session), PushAction.Vote);
         return await SaveAndReturn(db, hub, session, ct);
     }
 
@@ -1644,8 +1850,8 @@ public static class SessionEndpoints
 
     /// <summary>Every player has a locked vote — the gate for both reveal steps.</summary>
     private static bool AllVotesLocked(GameSession session)
-        => session.Players.Count > 0
-           && session.Players.All(p => session.AgendaVotes.Any(v => v.PlayerId == p.Id && v.Locked));
+        => TurnService.InGame(session).Any()
+           && TurnService.InGame(session).All(p => session.AgendaVotes.Any(v => v.PlayerId == p.Id && v.Locked));
 
     // Host flips a face-down vote face-up (reveal). Host only.
     private static async Task<IResult> RevealVotes(Guid id, Ti4DbContext db, IHubContext<SessionHub> hub, HttpContext http, CancellationToken ct)
@@ -1781,6 +1987,7 @@ public static class SessionEndpoints
         db.Sessions
           .Include(s => s.Players).ThenInclude(p => p.StrategyCards)
           .Include(s => s.Players).ThenInclude(p => p.Technologies)
+          .Include(s => s.Players).ThenInclude(p => p.PointEntries)
           .Include(s => s.Objectives).ThenInclude(o => o.Scores)
           .Include(s => s.StrategyCardStates)
           .Include(s => s.AgendaVotes);

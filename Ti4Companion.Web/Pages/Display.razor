@@ -10,7 +10,9 @@
 else
 {
     var s = Store.Session;
-    var ordered = s.Players.OrderBy(p => p.Initiative ?? int.MaxValue).ThenBy(p => p.SeatOrder).ToList();
+    // Eliminated players sink to the bottom: they stay in the standings, but they are no longer in the order.
+    var ordered = s.Players.OrderBy(p => p.Eliminated).ThenBy(p => p.Initiative ?? int.MaxValue).ThenBy(p => p.SeatOrder).ToList();
+    var showPoints = Store.PointsOn && s.Phase != GamePhase.Setup;
     var activeCard = s.ActiveStrategyCardId is int id ? Store.Card(id) : null;
     var agenda = Store.Agenda(s.CurrentAgendaId);
     var isAgenda = s.Phase == GamePhase.Agenda;
@@ -256,7 +258,7 @@ else
             var objRows = Math.Max(Math.Max(objStage1.Count, objStage2.Count), 1);
             // Tech right panel: every UNIQUE researched tech across all players (shown once), grouped by colour.
             var allResearched = mode != DisplayMode.Tech ? new List<TechnologyDto>()
-                : ordered.SelectMany(p => p.TechnologyIds).Distinct().Select(id => Store.Tech(id)).Where(t => t is not null).Select(t => t!)
+                : ordered.Where(p => !p.Eliminated).SelectMany(p => p.TechnologyIds).Distinct().Select(id => Store.Tech(id)).Where(t => t is not null).Select(t => t!)
                     .OrderBy(t => t.Color).ThenBy(t => t.Prerequisites.Length).ThenBy(t => Loc.Pick(t.Name, t.NameDe)).ToList();
             // Secondary right panel: every still-available (un-exhausted) strategy card (once), by initiative.
             var availCards = mode != DisplayMode.Secondary ? new List<StrategyCardDto>()
@@ -270,7 +272,7 @@ else
                     <TechCard Tech="t" />
                     <span class="ti-name"><TechIcon Color="t.Color" Size="14" /> <span class="ti-label">@Loc.Pick(t.Name, t.NameDe)</span></span>
                     <div class="tech-markers">
-                        @foreach (var p in ordered.Where(pl => pl.TechnologyIds.Contains(t.Id)))
+                        @foreach (var p in ordered.Where(pl => !pl.Eliminated && pl.TechnologyIds.Contains(t.Id)))
                         {
                             <FactionBadge Faction="Store.Faction(p.FactionId)" SizeCss="clamp(1rem, 2.1vh, 1.9rem)" Ring="@p.ColorHex" />
                         }
@@ -308,13 +310,14 @@ else
                     <div class="panel-body">
                         @* The timer adds a 5th subgrid column — the class and the extra cell must switch
                            together, or the rows would fall into an implicit (unaligned) track. *@
-                        <div class="ptable @(Store.TurnTimerEnabled ? "with-timer" : "")">
+                        <div class="ptable @(Store.TurnTimerEnabled ? "with-timer" : "") @(showPoints ? "with-points" : "")">
                             @foreach (var p in ordered)
                             {
                                 var fac = Store.Faction(p.FactionId);
                                 var isActive = s.ActivePlayerId == p.Id;
                                 var isSpeaker = s.SpeakerPlayerId == p.Id;
-                                <div class="ptr @(isActive ? "active" : "") @(p.HasPassed ? "passed" : "")" style="--player-color:@p.ColorHex">
+                                var reached = showPoints && !p.Eliminated && p.VictoryPoints >= s.VictoryPointGoal;
+                                <div class="ptr @(isActive ? "active" : "") @(p.HasPassed && !p.Eliminated ? "passed" : "") @(p.Eliminated ? "eliminated" : "") @(reached ? "won" : "")" style="--player-color:@p.ColorHex">
                                     <span class="ptr-init">@(p.Initiative?.ToString() ?? "—")</span>
                                     <span class="ptr-badge"><FactionBadge Faction="fac" SizeCss="@badge" Ring="@p.ColorHex" /></span>
                                     <div class="ptr-id">
@@ -324,6 +327,15 @@ else
                                             @if (s.Phase == GamePhase.Setup)
                                             {
                                                 <span class="p-flag @(p.IsReady ? "ready" : "waiting")">@(p.IsReady ? Loc["setup.ready"] : Loc["setup.notReady"])</span>
+                                            }
+                                            else if (p.Eliminated)
+                                            {
+                                                <span class="p-flag eliminated">@Loc["players.eliminated"]</span>
+                                            }
+                                            else if (reached)
+                                            {
+                                                @* Signalled, never enforced: the app does not end anything. *@
+                                                <span class="p-flag won">@string.Format(Loc["points.reached"], s.VictoryPointGoal)</span>
                                             }
                                             else if (p.HasPassed)
                                             {
@@ -346,6 +358,12 @@ else
                                         @* The wall is the one device that is reliably on and shows every
                                            player, so it reports the overruns; the server drops duplicates. *@
                                         <span class="ptr-timer"><TurnTimer PlayerId="@p.Id" Compact="true" Report="true" /></span>
+                                    }
+                                    @* Victory points — the last column, and the same switch as the class above (see the
+                                       subgrid note: a cell without its track wraps onto a second line). *@
+                                    @if (showPoints)
+                                    {
+                                        <span class="ptr-vp" title="@Loc["points.title"]">@p.VictoryPoints<span class="ptr-vp-goal">/@s.VictoryPointGoal</span></span>
                                     }
                                 </div>
                             }
@@ -657,7 +675,7 @@ else
         // Still fully face-down → no outcome. Once the TOTALS are public the outcome follows from them,
         // so it is shown even though who voted what is still secret.
         if ((agenda is null && !Store.CustomVoteActive) || (s.AgendaVotesHidden && s.AgendaTotals is null)) return null;
-        var allLocked = s.Players.Count > 0 && s.Players.All(p => s.AgendaVotes.Any(v => v.PlayerId == p.Id && v.Locked));
+        var allLocked = Store.InGame.Any() && Store.InGame.All(p => s.AgendaVotes.Any(v => v.PlayerId == p.Id && v.Locked));
         if (!allLocked) return null;
         if (elect == ElectType.ForAgainst)
         {

@@ -22,6 +22,24 @@
                 }
             </div>
             <div class="modal-body">
+                @* The card's other half: the point for holding Mecatol Rex. Only with victory points switched on,
+                   once per round, and it does not close the popup — the objective may still be scored after it. *@
+                @if (Store.PointsOn && player is not null)
+                {
+                    var gained = (player.PointEntries ?? Array.Empty<PointEntryDto>())
+                        .Any(e => e.Source == PointSource.Imperial && e.Round == s.CurrentRound);
+                    <div class="imperial-vp">
+                        <span>@Loc["points.imperialOffer"]</span>
+                        @if (gained)
+                        {
+                            <span class="chip chip-active"><MaterialIcon Name="check" /> @Loc["points.imperialDone"]</span>
+                        }
+                        else
+                        {
+                            <button class="btn btn-gold btn-sm" @onclick="GainImperialPoint">+1 @Loc["obj.vp"]</button>
+                        }
+                    </div>
+                }
                 @if (offer.Count == 0)
                 {
                     <p class="faint" style="margin:0;">@Loc["imperial.pickNone"]</p>
@@ -77,4 +95,7 @@
         await Store.Mutate(Store.Api.ScoreObjectiveAsync(Sid, o.Id, PlayerId!.Value));
         await Close();
     }
+
+    private Task GainImperialPoint()
+        => Store.Mutate(Store.Api.AddPointsAsync(Sid, PlayerId!.Value, new AddPointsRequest(PointSource.Imperial, 1)));
 }

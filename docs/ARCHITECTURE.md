@@ -223,6 +223,23 @@ exception.
   its join code (`GET /api/summaries/{code}`), which is how the app shows it when somebody enters the code of
   a game that is already over — there is no separate route for it. The match **log itself is never served**:
   only the aggregates the statistics view showed.
+- **Victory points** (a table option, on by default): a player's total is the printed points of the public
+  objectives they scored plus their `PlayerPointEntry` rows — everything else a table gains or loses a point
+  for (a scored secret, Support for the Throne, the custodians, Imperial, an agenda, a relic, free text).
+  Losing a point is deleting its row. The total is computed in one place (`Services/VictoryPoints`) and used
+  by the session state and the archived summary alike. A secret's value is read from the card, never taken
+  from the client. Reaching the goal (10 by default) is shown, never enforced.
+- **Elimination:** an eliminated player (`Player.Eliminated`) stays in the standings and statistics but
+  leaves every order — turns, picks, scoring, votes (`TurnService.InGame`). Following the rules: their
+  strategy cards go back, the speaker token passes to the left, their promissory notes leave the game (so a
+  Support for the Throne of theirs stops counting), and a game that started with five or more players keeps
+  picking one card each. Deleting a seat mid-game hands everything over the same way, and the host can
+  always choose who is up when nobody is.
+- **Taking a pass back:** the player (or the host) can undo a pass; if the turn their pass started has not
+  really begun yet (`GameSession.TurnHandedOverBy`), they get the turn back too.
+- **Turn clock modes:** `GameSession.TurnTimerMode` is off, a countdown against `TurnTimerSeconds` per round,
+  or a stopwatch that only shows each player's time on turn this round. The budget is kept while another mode
+  is active.
 - **Retention:** inactive sessions are wiped automatically after `Ti4:DefaultRetentionHours`, and archived
   matches after `Ti4:SummaryRetentionDays` (one year; `0` keeps them indefinitely) — both by the same
   server-side background worker.
@@ -238,7 +255,9 @@ the full updated session state) plus one content endpoint:
 - Phases/rounds: `POST /{id}/phase/{start|action|status|agenda}` · `POST /{id}/round/next`
 - Turn: `POST /{id}/active-strategy` · `POST /{id}/turn/{active|advance|previous}`
 - Players: `POST /{id}/players` (join / take over) · `PATCH|DELETE /{id}/players/{pid}` ·
-  `POST /{id}/players/{pid}/pass` · `POST /{id}/players/{pid}/influence`
+  `POST /{id}/players/{pid}/pass` (`{passed:false}` takes a pass back) · `POST /{id}/players/{pid}/influence` ·
+  `POST /{id}/players/{pid}/eliminate` (host)
+- Victory points: `POST /{id}/players/{pid}/points` · `DELETE …/points/{entryId}` (self or host)
 - Strategy cards: `POST /{id}/players/{pid}/strategy-cards` · `DELETE …/{cardId}` ·
   `POST …/{cardId}/used`
 - Objectives: `POST /{id}/objectives` · `POST /{id}/objectives/custom` · `DELETE …/{soid}` ·

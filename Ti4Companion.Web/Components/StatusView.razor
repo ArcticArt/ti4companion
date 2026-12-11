@@ -132,7 +132,26 @@
                     }
                 </div>
             }
+            @* Secret objectives are scored in this same moment, but they are not on the table until they are —
+               so they cannot be a card in the list above. One button opens the points popup straight on
+               "secret objective"; what was scored this round is listed under it, and the popup takes it back. *@
+            @if (Store.PointsOn && scorer is not null && Store.CanScoreFor(scorer.Id)
+                 && (Store.IsHost || scorer.Id == Store.MyPlayerId))
+            {
+                var secretsNow = (scorer.PointEntries ?? Array.Empty<PointEntryDto>())
+                    .Where(e => e.Source == PointSource.SecretObjective && e.Round == s.CurrentRound).ToList();
+                <div class="status-secret">
+                    <button class="btn" @onclick="() => secretFor = scorer.Id">
+                        <MaterialIcon Name="visibility_off" /> @Loc["points.scoreSecret"]
+                    </button>
+                    @foreach (var e in secretsNow)
+                    {
+                        <span class="chip chip-active">@(e.RefId is not null && Store.Objective(e.RefId) is { } o ? Loc.Pick(o.Name, o.NameDe) : Loc["points.src.secret"])</span>
+                    }
+                </div>
+            }
         </div>
+        <PointsModal PlayerId="@secretFor" StartWith="PointSource.SecretObjective" OnClose="() => secretFor = null" />
         break;
 
     case StatusStage.RevealObjective:
@@ -206,6 +225,9 @@
 
     private RedTapeSealModal.SealMode? sealMode;
     private SessionObjectiveDto? lockedAsk;
+
+    /// <summary>Whose "scored a secret" popup is open on this device (null = closed).</summary>
+    private Guid? secretFor;
 
     private void AskLocked(SessionObjectiveDto so)
     {

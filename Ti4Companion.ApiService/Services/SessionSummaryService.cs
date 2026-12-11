@@ -46,7 +46,7 @@ public static class SessionSummaryService
         var net = session.LastActivityUtc - netFrom - paused;
         if (net < TimeSpan.Zero) net = TimeSpan.Zero;
 
-        var points = PointsPerPlayer(session);
+        var points = VictoryPoints.PerPlayer(session);
         var top = points.Count == 0 ? 0 : points.Values.Max();
         // A shared top score has no single winner — leave it open rather than pick one arbitrarily.
         var leaders = points.Where(p => p.Value == top && top > 0).Select(p => p.Key).ToList();
@@ -79,6 +79,7 @@ public static class SessionSummaryService
         summary.ActiveExpansions = session.ActiveExpansions;
         summary.DefaultLanguage = session.DefaultLanguage;
         summary.TurnTimerSeconds = session.TurnTimerSeconds;
+        summary.TurnTimerMode = session.TurnTimerMode;
         summary.StrategyCardsPerPlayer = session.StrategyCardsPerPlayer;
         summary.RedTapeVariant = session.RedTapeVariant;
         summary.WinnerName = winner?.Name;
@@ -105,6 +106,7 @@ public static class SessionSummaryService
                 SeatOrder = p.SeatOrder,
                 Points = points.TryGetValue(p.Id, out var pts) ? pts : 0,
                 TechnologyCount = p.Technologies.Count,
+                Eliminated = p.Eliminated,
                 TimeOnTurnSeconds = stats.PerPlayer.TryGetValue(p.Id, out var t) ? (int)t.TotalSeconds : 0,
             })
             .ToList();
@@ -154,19 +156,5 @@ public static class SessionSummaryService
         }
         if (from is { } open && until > open) total += until - open;
         return total;
-    }
-
-    /// <summary>Victory points per player: the objective's printed points, or the hand-added ones.</summary>
-    private static Dictionary<Guid, int> PointsPerPlayer(GameSession session)
-    {
-        var result = new Dictionary<Guid, int>();
-        foreach (var o in session.Objectives)
-        {
-            var value = o.CustomPoints
-                ?? (ObjectivePoints.Points.TryGetValue(o.ObjectiveId, out var p) ? p : 0);
-            foreach (var score in o.Scores)
-                result[score.PlayerId] = (result.TryGetValue(score.PlayerId, out var cur) ? cur : 0) + value;
-        }
-        return result;
     }
 }

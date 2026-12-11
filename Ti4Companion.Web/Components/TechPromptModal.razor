@@ -54,7 +54,7 @@
                     @* The whole table, one row each — the host fills in for anyone who is not holding their
                        own phone, and sees at a glance who has answered. *@
                     <div class="tp-rows">
-                        @foreach (var p in s.Players.OrderBy(p => p.SeatOrder))
+                        @foreach (var p in Store.InGame.OrderBy(p => p.SeatOrder))
                         {
                             var pid = p.Id;
                             var got = Recorded(p);

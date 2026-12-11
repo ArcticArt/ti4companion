@@ -8,7 +8,19 @@
 
     Deliberately informational: running out is signalled, never enforced. The game stays in charge.
 *@
-@if (Remaining is { } r)
+@if (Elapsed is { } e)
+{
+    @* Stopwatch: time on turn this round, counting up. No colours and no signals — there is no limit to run
+       out of, which is the whole point of the mode (asked for by a table that only wants to SEE the time). *@
+    <span class="turn-timer stopwatch @(Compact ? "compact" : "")" title="@Loc["timer.used"]">
+        @if (!Compact)
+        {
+            <span class="tt-icon"><MaterialIcon Name="timer" SizeCss="1em" /></span>
+        }
+        <span class="tt-value">@Render(e)</span>
+    </span>
+}
+else if (Remaining is { } r)
 {
     <span class="turn-timer @Severity(r) @(Compact ? "compact" : "")" title="@Title(r)">
         @if (!Compact)
@@ -36,6 +48,10 @@
 
     private TimeSpan? Remaining =>
         Store.TurnTimerEnabled ? Store.RemainingFor(Store.TimerStats(), PlayerId) : null;
+
+    /// <summary>Stopwatch mode: what this player has used this round (null in every other mode).</summary>
+    private TimeSpan? Elapsed =>
+        Store.TurnTimerIsStopwatch ? SessionStore.UsedThisRound(Store.TimerStats(), PlayerId) : null;
 
     /// <summary>How long after the previous buzz the next one follows, while still over time. Once was not
     /// enough — the buzz happens while the player is mid-thought and is simply missed.</summary>

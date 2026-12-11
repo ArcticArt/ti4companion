@@ -9,7 +9,7 @@
     var hidden = s.AgendaVotesHidden;
     var voting = stage is AgendaStage.VotingOpen or AgendaStage.VotingHidden or AgendaStage.VotingHiddenTotals;
     // The host may only reveal a face-down vote once every player's vote is locked (so nobody peeks early).
-    var allLocked = s.Players.Count > 0 && s.Players.All(p => s.AgendaVotes.Any(v => v.PlayerId == p.Id && v.Locked));
+    var allLocked = Store.InGame.Any() && Store.InGame.All(p => s.AgendaVotes.Any(v => v.PlayerId == p.Id && v.Locked));
     // For the host, exactly one row is "open" for entry at a time (their own by default; switched via "Vote").
     var effOpenFor = host && openFor == Guid.Empty ? (Store.MyPlayerId ?? Guid.Empty) : openFor;
 

@@ -92,6 +92,7 @@ public static class Mapping
     public static SessionStateDto ToDto(this GameSession s, IReadOnlyDictionary<string, int?> factionOverrides,
         Guid? callerPlayerId = null)
     {
+        var points = VictoryPoints.PerPlayer(s);
         var players = s.Players
             .OrderBy(p => p.SeatOrder)
             .Select(p => new PlayerDto(
@@ -102,7 +103,13 @@ public static class Mapping
                     .Select(c => new PlayerStrategyCardDto(c.StrategyCardId, c.IsExhausted))
                     .ToList(),
                 p.Technologies.Select(t => t.TechnologyId).ToList(),
-                p.Influence, p.StatusDone, p.SecondaryPending, p.TechPromptPending))
+                p.Influence, p.StatusDone, p.SecondaryPending, p.TechPromptPending,
+                p.Eliminated,
+                points.TryGetValue(p.Id, out var vp) ? vp : 0,
+                p.PointEntries
+                    .OrderBy(e => e.CreatedAtUtc)
+                    .Select(e => new PointEntryDto(e.Id, e.Source, e.RefId, e.FromPlayerId, e.Label, e.Points, e.Round))
+                    .ToList()))
             .ToList();
 
         var objectives = s.Objectives
@@ -163,6 +170,7 @@ public static class Mapping
             s.ShowJoinQr, s.StatusStage, s.SecondaryCardId, s.SecondaryOwnerId, s.SpeakerPending,
             s.RedTapeRandomRound, s.RedTapeRandomPendingRound, s.RedTapeRandomRevealedId,
             s.CombatAId, s.CombatBId, s.TechPickPlayerId, s.TechPromptOpen, s.TechPromptOwnerId,
-            s.RedTapeCarrierGoods, s.CustomVoteTitle, s.CustomVoteElect, callerPlayerId);
+            s.RedTapeCarrierGoods, s.CustomVoteTitle, s.CustomVoteElect, callerPlayerId,
+            s.TurnTimerMode, s.TrackVictoryPoints, s.VictoryPointGoal);
     }
 }

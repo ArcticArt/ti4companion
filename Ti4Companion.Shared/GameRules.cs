@@ -28,10 +28,13 @@ public static class GameRules
     /// and the pinned option was a trap. How the eight are shared is the table's business; the app's only job
     /// is to stop standing in the way once there is nothing left to take.
     /// </para></summary>
-    /// <param name="cardsHeld">How many cards each player holds — one entry per seat.</param>
-    public static bool StrategyPickDone(IReadOnlyCollection<int> cardsHeld, int option)
+    /// <param name="cardsHeld">How many cards each player STILL IN THE GAME holds — one entry per such seat.</param>
+    /// <param name="seats">How many seats the game started with, eliminated players included — that is what
+    /// the per-player count is decided on (a game that started with five or more keeps taking one card each
+    /// after an elimination). Defaults to <c>cardsHeld.Count</c>, i.e. nobody eliminated.</param>
+    public static bool StrategyPickDone(IReadOnlyCollection<int> cardsHeld, int option, int? seats = null)
         => cardsHeld.Count > 0
-           && (cardsHeld.All(c => c >= StrategyCardsPerPlayer(cardsHeld.Count, option))
+           && (cardsHeld.All(c => c >= StrategyCardsPerPlayer(seats ?? cardsHeld.Count, option))
                || cardsHeld.Sum() >= StrategyCardCount);
 
     /// <summary>The Technology strategy card's number (cards are keyed by their printed initiative 1–8).
@@ -73,6 +76,25 @@ public static class GameRules
 
     /// <inheritdoc cref="TurnTimerMinMinutes"/>
     public const int TurnTimerMaxMinutes = TurnTimerMaxSeconds / 60;
+
+    // ---- Victory points ----------------------------------------------------------------------------
+
+    /// <summary>Points to win in the standard game. The long variant plays to 14; setup offers both and a
+    /// free number within <see cref="VictoryPointGoalMin"/>..<see cref="VictoryPointGoalMax"/>.</summary>
+    public const int DefaultVictoryPointGoal = 10;
+
+    /// <summary>The long game's target, offered next to the standard one.</summary>
+    public const int LongVictoryPointGoal = 14;
+
+    /// <summary>Bounds the server accepts for the goal (a table may play a shorter or longer game).</summary>
+    public const int VictoryPointGoalMin = 1;
+
+    /// <inheritdoc cref="VictoryPointGoalMin"/>
+    public const int VictoryPointGoalMax = 30;
+
+    /// <summary>One point entry may carry at most this many points either way — anything larger is a typo,
+    /// and a typo on the scoreboard is worse than having to enter two rows.</summary>
+    public const int PointEntryMaxAbs = 5;
 
     // ---- Retention -------------------------------------------------------------------------------------
 

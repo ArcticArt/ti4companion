@@ -13,6 +13,7 @@ public class Ti4DbContext(DbContextOptions<Ti4DbContext> options) : DbContext(op
     public DbSet<ObjectiveScore> ObjectiveScores => Set<ObjectiveScore>();
     public DbSet<PlayerTechnology> PlayerTechnologies => Set<PlayerTechnology>();
     public DbSet<AgendaVote> AgendaVotes => Set<AgendaVote>();
+    public DbSet<PlayerPointEntry> PlayerPointEntries => Set<PlayerPointEntry>();
     public DbSet<SessionLogEntry> SessionLog => Set<SessionLogEntry>();
     public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
 
@@ -37,7 +38,7 @@ public class Ti4DbContext(DbContextOptions<Ti4DbContext> options) : DbContext(op
                      typeof(StrategyCardState), typeof(SessionObjective), typeof(ObjectiveScore),
                      typeof(PlayerTechnology), typeof(AgendaVote), typeof(SessionLogEntry),
                      typeof(SessionSummary), typeof(SessionSummaryPlayer), typeof(SessionSummaryRound),
-                     typeof(SessionSummaryPhase), typeof(PushSubscription),
+                     typeof(SessionSummaryPhase), typeof(PushSubscription), typeof(PlayerPointEntry),
                  })
         {
             b.Entity(entity).Property<Guid>("Id").ValueGeneratedNever();
@@ -80,6 +81,10 @@ public class Ti4DbContext(DbContextOptions<Ti4DbContext> options) : DbContext(op
             .HasMany(p => p.Technologies).WithOne(t => t.Player)
             .HasForeignKey(t => t.PlayerId).OnDelete(DeleteBehavior.Cascade);
 
+        b.Entity<Player>()
+            .HasMany(p => p.PointEntries).WithOne(e => e.Player)
+            .HasForeignKey(e => e.PlayerId).OnDelete(DeleteBehavior.Cascade);
+
         b.Entity<SessionObjective>()
             .HasMany(o => o.Scores).WithOne(s => s.SessionObjective)
             .HasForeignKey(s => s.SessionObjectiveId).OnDelete(DeleteBehavior.Cascade);
@@ -93,6 +98,7 @@ public class Ti4DbContext(DbContextOptions<Ti4DbContext> options) : DbContext(op
         b.Entity<Player>().HasIndex(x => x.SessionId);
         b.Entity<PlayerStrategyCard>().HasIndex(x => new { x.SessionId, x.PlayerId });
         b.Entity<PlayerTechnology>().HasIndex(x => new { x.SessionId, x.PlayerId });
+        b.Entity<PlayerPointEntry>().HasIndex(x => new { x.SessionId, x.PlayerId });
         b.Entity<SessionObjective>().HasIndex(x => x.SessionId);
         b.Entity<StrategyCardState>().HasIndex(x => new { x.SessionId, x.StrategyCardId }).IsUnique();
         b.Entity<AgendaVote>().HasIndex(x => new { x.SessionId, x.PlayerId }).IsUnique();

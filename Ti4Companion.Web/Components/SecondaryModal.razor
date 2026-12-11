@@ -14,7 +14,7 @@
 {
     var owner = Store.PlayerById(s.SecondaryOwnerId);
     var card = s.SecondaryCardId is int cid ? Store.Card(cid) : null;
-    var others = s.Players.Where(p => p.Id != s.SecondaryOwnerId).OrderBy(p => p.SeatOrder).ToList();
+    var others = Store.InGame.Where(p => p.Id != s.SecondaryOwnerId).OrderBy(p => p.SeatOrder).ToList();
     var canRun = Store.IsHost || Store.MyPlayerId == s.SecondaryOwnerId;
 
     <div class="modal-backdrop centered blurred">

@@ -157,9 +157,11 @@
         <div class="game-option">
             <label for="turnTimer">@Loc["timer.perRound"]</label>
             <div class="go-inline">
-                <select id="turnTimer" value="@(TimerIsCustom ? "custom" : s.TurnTimerSeconds.ToString())"
-                        @onchange="SetTurnTimer">
+                <select id="turnTimer" value="@TimerSelectValue" @onchange="SetTurnTimer">
                     <option value="0">@Loc["timer.off"]</option>
+                    @* No limit, just the time: each player's time on turn this round, counting up. A table asked for
+                       exactly this and had been faking it with a one-minute countdown and reading the overrun. *@
+                    <option value="stopwatch">@Loc["timer.stopwatch"]</option>
                     @foreach (var min in TimerPresets)
                     {
                         <option value="@(min * 60)">@min min</option>
@@ -176,7 +178,30 @@
                     <span class="faint">@Loc["timer.minutes"]</span>
                 }
             </div>
-            <span class="faint go-hint">@Loc["timer.hint"]</span>
+            <span class="faint go-hint">@Loc[s.TurnTimerMode == TurnTimerMode.Stopwatch ? "timer.stopwatchHint" : "timer.hint"]</span>
+        </div>
+
+        @* Victory points: public objectives count by themselves; secrets, Support for the Throne and the rest are
+           entered on the Players tab. A goal, not an end — reaching it lights the player up, nothing more. *@
+        <div class="game-option">
+            <label for="vpGoal">@Loc["points.optionTitle"]</label>
+            <div class="go-inline">
+                <label class="opt-check">
+                    <input type="checkbox" checked="@s.TrackVictoryPoints" @onchange="SetTrackPoints" />
+                    <span class="oc-box"></span>
+                    <span>@Loc["points.optionLabel"]</span>
+                </label>
+                @if (s.TrackVictoryPoints)
+                {
+                    <select id="vpGoal" value="@s.VictoryPointGoal" @onchange="SetPointGoal" aria-label='@Loc["points.goal"]'>
+                        @foreach (var g in GoalChoices(s.VictoryPointGoal))
+                        {
+                            <option value="@g">@string.Format(Loc["points.goalOption"], g)</option>
+                        }
+                    </select>
+                }
+            </div>
+            <span class="faint go-hint">@Loc["points.optionHint"]</span>
         </div>
 
         @* Secondary tracking has its own option, but it can only do anything while the timer runs: its whole
@@ -185,14 +210,14 @@
         <div class="game-option">
             <label>@Loc["secondary.optionTitle"]</label>
             <div class="go-checks">
-                <label class="opt-check @(s.TurnTimerSeconds > 0 ? "" : "is-disabled")">
-                    <input type="checkbox" checked="@s.TrackSecondaryAbilities" disabled="@(s.TurnTimerSeconds <= 0)"
+                <label class="opt-check @(Store.TurnTimerEnabled ? "" : "is-disabled")">
+                    <input type="checkbox" checked="@s.TrackSecondaryAbilities" disabled="@(!Store.TurnTimerEnabled)"
                            @onchange="SetTrackSecondary" />
                     <span class="oc-box"></span>
                     <span>@Loc["secondary.optionLabel"]</span>
                 </label>
             </div>
-            <span class="faint go-hint">@Loc[s.TurnTimerSeconds > 0 ? "secondary.optionHint" : "secondary.optionNeedsTimer"]</span>
+            <span class="faint go-hint">@Loc[Store.TurnTimerEnabled ? "secondary.optionHint" : "secondary.optionNeedsTimer"]</span>
         </div>
 
         @* Red Tape: two published community variants (see RedTapeVariant). Both put tape on the public
@@ -498,10 +523,20 @@
     {
         get
         {
-            var sec = Store.Session!.TurnTimerSeconds;
-            return sec > 0 && (timerCustom || !TimerPresets.Any(m => m * 60 == sec));
+            var s = Store.Session!;
+            var sec = s.TurnTimerSeconds;
+            return s.TurnTimerMode == TurnTimerMode.Countdown && sec > 0 && (timerCustom || !TimerPresets.Any(m => m * 60 == sec));
         }
     }
+
+    /// <summary>What the select shows: the MODE decides off/stopwatch; only a countdown shows its budget. The
+    /// budget is kept while the mode is something else, so it must not be what decides.</summary>
+    private string TimerSelectValue => Store.Session!.TurnTimerMode switch
+    {
+        TurnTimerMode.Off => "0",
+        TurnTimerMode.Stopwatch => "stopwatch",
+        _ => TimerIsCustom ? "custom" : Store.Session!.TurnTimerSeconds.ToString(),
+    };
 
     private int CustomTimerMinutes => Math.Clamp(
         (int)Math.Round(Store.Session!.TurnTimerSeconds / 60.0, MidpointRounding.AwayFromZero),
@@ -515,12 +550,34 @@
         // secondary-round option gates on the timer being on, and it would otherwise stay greyed out next to
         // a select that says the host chose a time.
         timerCustom = raw == "custom";
+        // Off and stopwatch only change the MODE: the countdown's budget stays stored, so switching back
+        // later returns to the time the table had chosen.
+        if (raw is "0" or "stopwatch")
+            return Store.Mutate(Store.Api.UpdateSessionAsync(Sid, new UpdateSessionRequest(
+                null, null, null, null, null, null, null, null,
+                TurnTimerMode: raw == "0" ? TurnTimerMode.Off : TurnTimerMode.Stopwatch)));
         var seconds = timerCustom
             ? (Store.Session!.TurnTimerSeconds > 0 ? Store.Session!.TurnTimerSeconds : 10 * 60)
             : int.TryParse(raw, out var parsed) ? parsed : 0;
-        return Store.Mutate(Store.Api.UpdateSessionAsync(
-            Sid, new UpdateSessionRequest(null, null, null, null, null, null, null, null, null, seconds)));
+        return Store.Mutate(Store.Api.UpdateSessionAsync(Sid, new UpdateSessionRequest(
+            null, null, null, null, null, null, null, null, null, seconds, TurnTimerMode: TurnTimerMode.Countdown)));
     }
+
+    // ---- Victory points ------------------------------------------------------------------------------
+
+    /// <summary>10 (standard) and 14 (the long game), plus whatever the table has if it is neither.</summary>
+    private static IEnumerable<int> GoalChoices(int current)
+        => new[] { GameRules.DefaultVictoryPointGoal, GameRules.LongVictoryPointGoal, current }.Distinct().Order();
+
+    private Task SetTrackPoints(ChangeEventArgs e)
+        => Store.Mutate(Store.Api.UpdateSessionAsync(Sid, new UpdateSessionRequest(
+            null, null, null, null, null, null, null, null, TrackVictoryPoints: e.Value as bool? ?? false)));
+
+    private Task SetPointGoal(ChangeEventArgs e)
+        => int.TryParse(e.Value?.ToString(), out var goal)
+            ? Store.Mutate(Store.Api.UpdateSessionAsync(Sid, new UpdateSessionRequest(
+                null, null, null, null, null, null, null, null, VictoryPointGoal: goal)))
+            : Task.CompletedTask;
 
     /// <summary>Bumped to force the number field to be re-created — the only way to get a corrected value
     /// back into it. Blazor's diff compares its own last render against the new one, so a field the host
