@@ -1,6 +1,5 @@
-using Ti4Companion.Shared;
 
-namespace Ti4Companion.Web.Services;
+namespace Ti4Companion.Shared;
 
 public record RoundDuration(int Round, TimeSpan Duration);
 

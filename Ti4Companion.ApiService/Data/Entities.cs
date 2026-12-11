@@ -354,6 +354,11 @@ public class SessionSummary
 
     public DateTimeOffset RecordedAtUtc { get; set; } = DateTimeOffset.UtcNow;
     public List<SessionSummaryPlayer> Players { get; set; } = new();
+
+    /// <summary>Per-round durations, so the archived statistics survive the log they were computed from.</summary>
+    public List<SessionSummaryRound> Rounds { get; set; } = new();
+    /// <summary>Per-phase-type totals, same reason.</summary>
+    public List<SessionSummaryPhase> Phases { get; set; } = new();
 }
 
 /// <summary>One player's outcome inside a <see cref="SessionSummary"/>.</summary>
@@ -368,6 +373,35 @@ public class SessionSummaryPlayer
     public int SeatOrder { get; set; }
     public int Points { get; set; }
     public int TechnologyCount { get; set; }
+
+    /// <summary>
+    /// Time this player spent on turn, in seconds — the same figure the in-game statistics show, computed
+    /// once at archive time by <see cref="Ti4Companion.Shared.MatchStats"/>. It has to be STORED: it is
+    /// derived from the match log, and the log is cascade-deleted with the session, so nothing could
+    /// recompute it afterwards.
+    /// </summary>
+    public int TimeOnTurnSeconds { get; set; }
+}
+
+/// <summary>One round's duration inside a <see cref="SessionSummary"/>. One row per round NUMBER, spans
+/// summed — a host correcting the round backwards must not produce two rows labelled "Round 3".</summary>
+public class SessionSummaryRound
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid SessionSummaryId { get; set; }
+    public SessionSummary? Summary { get; set; }
+    public int Round { get; set; }
+    public int Seconds { get; set; }
+}
+
+/// <summary>One phase type's total inside a <see cref="SessionSummary"/>.</summary>
+public class SessionSummaryPhase
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid SessionSummaryId { get; set; }
+    public SessionSummary? Summary { get; set; }
+    public GamePhase Phase { get; set; }
+    public int Seconds { get; set; }
 }
 
 public class PlayerTechnology

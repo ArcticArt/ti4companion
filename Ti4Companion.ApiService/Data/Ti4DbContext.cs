@@ -19,6 +19,8 @@ public class Ti4DbContext(DbContextOptions<Ti4DbContext> options) : DbContext(op
     // Outlives the sessions themselves (no FK, no cascade) — see SessionSummary.
     public DbSet<SessionSummary> SessionSummaries => Set<SessionSummary>();
     public DbSet<SessionSummaryPlayer> SessionSummaryPlayers => Set<SessionSummaryPlayer>();
+    public DbSet<SessionSummaryRound> SessionSummaryRounds => Set<SessionSummaryRound>();
+    public DbSet<SessionSummaryPhase> SessionSummaryPhases => Set<SessionSummaryPhase>();
 
     // Typed by a player in the app, read by the Ops tool over SSH. No relation to a session on purpose.
     public DbSet<BugReport> BugReports => Set<BugReport>();
@@ -34,7 +36,8 @@ public class Ti4DbContext(DbContextOptions<Ti4DbContext> options) : DbContext(op
                      typeof(GameSession), typeof(Player), typeof(PlayerStrategyCard),
                      typeof(StrategyCardState), typeof(SessionObjective), typeof(ObjectiveScore),
                      typeof(PlayerTechnology), typeof(AgendaVote), typeof(SessionLogEntry),
-                     typeof(SessionSummary), typeof(SessionSummaryPlayer), typeof(PushSubscription),
+                     typeof(SessionSummary), typeof(SessionSummaryPlayer), typeof(SessionSummaryRound),
+                     typeof(SessionSummaryPhase), typeof(PushSubscription),
                  })
         {
             b.Entity(entity).Property<Guid>("Id").ValueGeneratedNever();
@@ -106,5 +109,17 @@ public class Ti4DbContext(DbContextOptions<Ti4DbContext> options) : DbContext(op
         b.Entity<SessionSummary>()
             .HasMany(x => x.Players).WithOne(p => p.Summary)
             .HasForeignKey(p => p.SessionSummaryId).OnDelete(DeleteBehavior.Cascade);
+        // The archived statistics hang off the SUMMARY, not off the session: by the time anyone reads
+        // them the session — and with it the match log they were computed from — is gone.
+        b.Entity<SessionSummary>()
+            .HasMany(x => x.Rounds).WithOne(r => r.Summary)
+            .HasForeignKey(r => r.SessionSummaryId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<SessionSummary>()
+            .HasMany(x => x.Phases).WithOne(p => p.Summary)
+            .HasForeignKey(p => p.SessionSummaryId).OnDelete(DeleteBehavior.Cascade);
+        // Looking a finished game up by its join code is the whole point of the read endpoint, so it gets
+        // an index. NOT unique: a code is freed when its session is wiped and can legitimately come round
+        // again, and the older summary must not be overwritten or refused because of it.
+        b.Entity<SessionSummary>().HasIndex(x => x.JoinCode);
     }
 }

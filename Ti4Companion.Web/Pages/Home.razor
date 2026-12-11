@@ -52,6 +52,15 @@
             </button>
         </div>
     }
+    else if (view == View.Archived && archived is not null)
+    {
+        @* This code belongs to a game that is over. Its session (and its log) are deleted; what is left is
+           the archived record, which is exactly what somebody typing an old code is asking for. *@
+        <div class="panel home-form">
+            <button class="btn btn-ghost btn-sm" @onclick="BackToLanding"><MaterialIcon Name="chevron_left" /> @Loc["home.back"]</button>
+            <ArchivedMatchView Summary="archived" />
+        </div>
+    }
     else if (view == View.Recent)
     {
         @* The sessions this DEVICE has played, newest first. Each row remembers which seat was ours there, so
@@ -109,6 +118,9 @@
         <div class="panel home-form">
             <button class="btn btn-ghost btn-sm" @onclick="BackToLanding"><MaterialIcon Name="chevron_left" /> @Loc["home.back"]</button>
             <h2 style="margin-top:.5rem;">@Loc["home.joinSession"]</h2>
+            @* The code may belong to a game that is already over. There is no separate route for that: the
+               join field IS the way in, and the view below replaces the player list when the session is gone
+               but its record is not. *@
             <div class="field">
                 <label>@Loc["home.joinCode"]</label>
                 <input type="text" @bind="joinCode" @bind:event="oninput" placeholder="ABCDE" style="text-transform:uppercase;letter-spacing:.2em;" />
@@ -203,8 +215,11 @@
 @code {
     [Parameter] public string? Code { get; set; }
 
-    private enum View { Landing, Create, Join, Recent }
+    private enum View { Landing, Create, Join, Recent, Archived }
     private View view = View.Landing;
+
+    /// <summary>The finished match behind the entered code, when the session itself is gone.</summary>
+    private MatchSummaryDto? archived;
     private enum JoinMode { Player, Display }
     private JoinMode joinAs = JoinMode.Player;
 
@@ -310,13 +325,28 @@
     // Step 1 → 2: load the session's player list so the joiner can pick who they are.
     private async Task LoadIdentities()
     {
-        busy = true; error = null;
+        busy = true; error = null; archived = null;
         try
         {
             var code = joinCode.Trim().ToUpperInvariant();
             if (string.IsNullOrWhiteSpace(code)) return;
-            peek = await Store.Api.GetSessionAsync(code);
-            if (peek is null) error = Loc["home.notfound"];
+
+            // ReadSessionAsync, not GetSessionAsync: the two failures mean different things and only one of
+            // them is worth looking for an archived match after. 404 = this session really is gone (ended and
+            // closed, or wiped); 429 = the read was rate-limited and the session is presumably fine, so
+            // saying "that game is over" would be a lie.
+            var (session, gone) = await Store.Api.ReadSessionAsync(code);
+            if (session is not null) { peek = session; return; }
+
+            if (gone)
+            {
+                // The session is gone — but a finished game leaves its statistics behind, and entering the
+                // code is how a player asks for them. This is the whole entry point: no separate route, no
+                // link to keep. If there is no record either, it really is "not found".
+                archived = await Store.Api.GetMatchSummaryAsync(code);
+                if (archived is not null) { view = View.Archived; return; }
+            }
+            error = Loc["home.notfound"];
         }
         finally { busy = false; }
     }

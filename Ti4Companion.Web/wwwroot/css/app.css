@@ -1241,14 +1241,26 @@ button.rt-tape.armed { background: repeating-linear-gradient(135deg, #f0453a 0 1
 .endgame-actions { display: flex; gap: .6rem; flex-wrap: wrap; margin-top: .8rem; }
 .endgame-actions .btn { flex: 1 1 8rem; justify-content: center; text-align: center; }
 .endgame-note { font-size: .72rem; margin: .5rem 0 0; }
-.stats-modal .stat-block { margin: .6rem 0; }
-.stats-modal .stat-block h4 { margin: .2rem 0 .4rem; color: var(--text-dim); font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; }
-.stats-modal .stat-row { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .3rem .25rem; border-bottom: 1px solid var(--panel-border); border-left: 3px solid var(--player-color, transparent); padding-left: .5rem; }
-.stats-modal .stat-player { display: flex; align-items: center; gap: .4rem; min-width: 0; }
-.stats-modal .stat-val { font-family: 'Orbitron', sans-serif; color: var(--gold); white-space: nowrap; }
-.stats-modal .stat-big { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; padding: .3rem .25rem; }
-.stats-modal .stat-big .stat-val { font-size: 1.6rem; }
-.stats-modal .stat-label { color: var(--text-dim); }
+.stats-modal .stat-block , .archived-match .stat-block { margin: .6rem 0; }
+.stats-modal .stat-block h4 , .archived-match .stat-block h4 { margin: .2rem 0 .4rem; color: var(--text-dim); font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; }
+.stats-modal .stat-row , .archived-match .stat-row { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .3rem .25rem; border-bottom: 1px solid var(--panel-border); border-left: 3px solid var(--player-color, transparent); padding-left: .5rem; }
+.stats-modal .stat-player , .archived-match .stat-player { display: flex; align-items: center; gap: .4rem; min-width: 0; }
+.stats-modal .stat-val , .archived-match .stat-val { font-family: 'Orbitron', sans-serif; color: var(--gold); white-space: nowrap; }
+.stats-modal .stat-big , .archived-match .stat-big { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; padding: .3rem .25rem; }
+.stats-modal .stat-big .stat-val , .archived-match .stat-big .stat-val { font-size: 1.6rem; }
+.stats-modal .stat-label, .archived-match .stat-label { color: var(--text-dim); }
+
+/* The archived match: a finished game looked up by its join code (ArchivedMatchView). It reuses the
+   statistics blocks above — same numbers, so the same look — and adds the final standings on top, which
+   is what somebody typing an old code is usually after. */
+.archived-match .am-head { margin-bottom: .4rem; }
+.archived-match .am-head h2 { margin: .3rem 0 .1rem; }
+.archived-match .am-head p { margin: 0; font-size: .82rem; }
+/* Three columns, so the technology count never pushes the points off the row on a phone. */
+.archived-match .am-player .am-techs { color: var(--text-dim); font-size: .78rem; white-space: nowrap; margin-left: auto; padding-right: .6rem; }
+.archived-match .am-winner { margin: .5rem 0 0; color: var(--gold); font-size: .9rem; }
+.archived-match .am-facts .stat-val { font-family: inherit; color: var(--text); }
+.archived-match .am-note { margin-top: .9rem; font-size: .76rem; }
 .log-list { display: flex; flex-direction: column; }
 .log-row { display: flex; gap: .5rem; align-items: baseline; font-size: .82rem; padding: .2rem 0; border-bottom: 1px solid rgba(255,255,255,.05); }
 .log-time { color: var(--text-faint); font-variant-numeric: tabular-nums; flex: 0 0 auto; }

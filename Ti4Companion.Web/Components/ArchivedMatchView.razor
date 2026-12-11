@@ -1,0 +1,112 @@
+@inherits Ti4ComponentBase
+
+@* The statistics of a match that is OVER: the session was ended and closed, so it no longer exists, but
+   its archived record does. Reached by entering that game's join code — see Home.LoadIdentities.
+
+   Deliberately the same blocks, in the same order, with the same CSS classes as the in-game statistics
+   (MatchStatsModal): a player who saw the numbers during the game should recognise them afterwards. What is
+   missing is the log tab, and that is not an oversight — the log names who did what minute by minute, it is
+   cascade-deleted with the session, and it is not archived.
+
+   The final standings sit on top because that is what somebody typing an old code is usually after. *@
+<div class="archived-match">
+    <div class="am-head">
+        <h2>@Summary.Name</h2>
+        <p class="faint">
+            @Loc["archived.finishedOn"] @Summary.LastActivityUtc.ToLocalTime().ToString("dd.MM.yyyy, HH:mm")
+            · @Summary.JoinCode
+        </p>
+    </div>
+
+    @* Final standings. Points and technologies are recorded values, not derived ones. *@
+    <div class="stat-block">
+        <h4>@Loc["archived.standings"]</h4>
+        @foreach (var p in Summary.Players.OrderByDescending(p => p.Points).ThenBy(p => p.SeatOrder))
+        {
+            <div class="stat-row am-player" style="--player-color:@p.ColorHex">
+                <span class="stat-player">
+                    <FactionBadge Faction="Store.Faction(p.FactionId)" Size="1.4" Ring="@p.ColorHex" />
+                    @p.Name
+                </span>
+                <span class="am-techs">@p.TechnologyCount @Loc["archived.techs"]</span>
+                <span class="stat-val">@p.Points @Loc["archived.points"]</span>
+            </div>
+        }
+        @if (Summary.WinnerName is { Length: > 0 } winner)
+        {
+            <p class="am-winner">@Loc["archived.winner"] @winner</p>
+        }
+        else
+        {
+            @* A shared top score leaves the winner deliberately unset — better than picking one arbitrarily. *@
+            <p class="faint am-winner">@Loc["archived.tie"] (@Summary.TopPoints)</p>
+        }
+    </div>
+
+    <div class="stat-block">
+        <div class="stat-big">
+            <span class="stat-label">@Loc["stats.match"]</span>
+            <span class="stat-val">@Fmt(Summary.DurationSeconds)</span>
+        </div>
+        @if (Summary.PausedSeconds > 0)
+        {
+            <div class="stat-row">
+                <span class="faint">@Loc["archived.paused"]</span>
+                <span class="stat-val faint">@Fmt(Summary.PausedSeconds)</span>
+            </div>
+        }
+    </div>
+
+    @if (Summary.Rounds.Count > 0)
+    {
+        <div class="stat-block">
+            <h4>@Loc["stats.perRound"]</h4>
+            @foreach (var r in Summary.Rounds)
+            {
+                <div class="stat-row"><span>@Loc["stats.round"] @r.Round</span><span class="stat-val">@Fmt(r.Seconds)</span></div>
+            }
+        </div>
+    }
+
+    @if (Summary.Phases.Count > 0)
+    {
+        <div class="stat-block">
+            <h4>@Loc["stats.perPhase"]</h4>
+            @foreach (var ph in Summary.Phases)
+            {
+                <div class="stat-row"><span>@Loc[$"phase.{ph.Phase}"]</span><span class="stat-val">@Fmt(ph.Seconds)</span></div>
+            }
+        </div>
+    }
+
+    <div class="stat-block">
+        <h4>@Loc["stats.perPlayer"]</h4>
+        @foreach (var p in Summary.Players.OrderByDescending(p => p.TimeOnTurnSeconds))
+        {
+            <div class="stat-row" style="--player-color:@p.ColorHex">
+                <span class="stat-player">
+                    <FactionBadge Faction="Store.Faction(p.FactionId)" Size="1.4" Ring="@p.ColorHex" />
+                    @p.Name
+                </span>
+                <span class="stat-val">@Fmt(p.TimeOnTurnSeconds)</span>
+            </div>
+        }
+    </div>
+
+    <div class="stat-block am-facts">
+        <div class="stat-row"><span>@Loc["archived.rounds"]</span><span class="stat-val">@Summary.RoundsReached</span></div>
+        <div class="stat-row"><span>@Loc["archived.players"]</span><span class="stat-val">@Summary.PlayerCount</span></div>
+        <div class="stat-row"><span>@Loc["archived.objectives"]</span><span class="stat-val">@Summary.ObjectivesRevealed</span></div>
+    </div>
+
+    @* How long this stays reachable. Somebody looking at a year-old evening should not have to guess. *@
+    <p class="faint am-note">@Loc["archived.retention"]</p>
+</div>
+
+@code {
+    /// <summary>The archived match. Never null — the caller only renders this once it has one.</summary>
+    [Parameter, EditorRequired] public MatchSummaryDto Summary { get; set; } = default!;
+
+    /// <summary>Seconds → the same "1 h 05 min" shape the in-game statistics use, via the shared formatter.</summary>
+    private static string Fmt(int seconds) => MatchStats.Format(TimeSpan.FromSeconds(seconds));
+}

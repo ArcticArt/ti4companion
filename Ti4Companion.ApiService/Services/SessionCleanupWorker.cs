@@ -28,9 +28,11 @@ public class SessionCleanupWorker(
 
         // One line in the journal so the active windows are visible without reading the config file.
         logger.LogInformation(
-            "Session cleanup active: default {DefaultHours} h after last activity, paused {PausedHours} h, checked every {Minutes} min",
+            "Session cleanup active: default {DefaultHours} h after last activity, paused {PausedHours} h, " +
+            "archived matches {SummaryDays} d, checked every {Minutes} min",
             config.GetValue("Ti4:DefaultRetentionHours", GameRules.DefaultRetentionHours),
             config.GetValue("Ti4:PausedRetentionHours", GameRules.PausedRetentionHours),
+            config.GetValue("Ti4:SummaryRetentionDays", GameRules.SummaryRetentionDays),
             Interval.TotalMinutes);
 
         using var timer = new PeriodicTimer(Interval);
@@ -78,12 +80,44 @@ public class SessionCleanupWorker(
                 logger.LogInformation("Auto-wiped {Count} inactive session(s), summarised {Recorded}: {Codes}",
                     stale.Count, recorded, string.Join(", ", stale.Select(s => s.JoinCode)));
             }
+
+            await PurgeOldSummariesAsync(db, now, ct);
         }
         catch (OperationCanceledException) { /* shutting down */ }
         catch (Exception ex)
         {
             logger.LogError(ex, "Session cleanup failed");
         }
+    }
+
+    /// <summary>
+    /// Drop archived matches older than <c>Ti4:SummaryRetentionDays</c> (0 = keep forever). A summary is
+    /// readable by join code, so it is player names sitting on the box; a year is long enough to look up
+    /// last autumn's game and short enough that the record does not accumulate without end.
+    /// <para>
+    /// ⚠️ The cut-off is applied IN MEMORY. EF cannot translate a <see cref="DateTimeOffset"/> comparison
+    /// on SQLite (it is stored as TEXT) — the same reason the session sweep above materialises first.
+    /// Only the id and the timestamp are read, so the query stays small however many summaries there are.
+    /// </para></summary>
+    private async Task PurgeOldSummariesAsync(Ti4DbContext db, DateTimeOffset now, CancellationToken ct)
+    {
+        var days = config.GetValue("Ti4:SummaryRetentionDays", GameRules.SummaryRetentionDays);
+        if (days <= 0) return;
+
+        var cutoff = now.AddDays(-days);
+        var expired = (await db.SessionSummaries
+                .Select(s => new { s.Id, s.RecordedAtUtc, s.JoinCode })
+                .ToListAsync(ct))
+            .Where(s => s.RecordedAtUtc < cutoff)
+            .ToList();
+        if (expired.Count == 0) return;
+
+        // The player, round and phase rows cascade off the summary, so removing the parents is enough.
+        var ids = expired.Select(s => s.Id).ToList();
+        db.SessionSummaries.RemoveRange(db.SessionSummaries.Where(s => ids.Contains(s.Id)));
+        await db.SaveChangesAsync(ct);
+        logger.LogInformation("Purged {Count} archived match(es) older than {Days} days: {Codes}",
+            expired.Count, days, string.Join(", ", expired.Select(s => s.JoinCode)));
     }
 
     /// <summary>

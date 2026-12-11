@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Ti4Companion.ApiService.Data;
 using Ti4Companion.Shared;
+// Mapping.ToDto — the log has to become DTOs before MatchStats (which lives in Shared) can read it.
 
 namespace Ti4Companion.ApiService.Services;
 
@@ -53,6 +54,8 @@ public static class SessionSummaryService
 
         var existing = await db.SessionSummaries
             .Include(x => x.Players)
+            .Include(x => x.Rounds)
+            .Include(x => x.Phases)
             .FirstOrDefaultAsync(x => x.SessionId == session.Id, ct);
 
         var summary = existing ?? new SessionSummary { SessionId = session.Id };
@@ -83,6 +86,12 @@ public static class SessionSummaryService
         summary.TopPoints = top;
         summary.RecordedAtUtc = DateTimeOffset.UtcNow;
 
+        // The timeline figures — the same ones the in-game statistics show. They are computed HERE, once,
+        // because they are derived from the match log and the log is cascade-deleted with the session: after
+        // the archive nothing could recompute them. MatchStats lives in Shared for exactly this, so the
+        // archived numbers and the ones the table saw during the game come out of the same code.
+        var stats = MatchStats.Compute(ordered.Select(l => l.ToDto()).ToList(), session.LastActivityUtc);
+
         // Rebuild the player rows: simpler than diffing, and a re-record is rare.
         if (existing is not null) db.SessionSummaryPlayers.RemoveRange(existing.Players);
         summary.Players = session.Players
@@ -96,6 +105,31 @@ public static class SessionSummaryService
                 SeatOrder = p.SeatOrder,
                 Points = points.TryGetValue(p.Id, out var pts) ? pts : 0,
                 TechnologyCount = p.Technologies.Count,
+                TimeOnTurnSeconds = stats.PerPlayer.TryGetValue(p.Id, out var t) ? (int)t.TotalSeconds : 0,
+            })
+            .ToList();
+
+        if (existing is not null)
+        {
+            db.SessionSummaryRounds.RemoveRange(existing.Rounds);
+            db.SessionSummaryPhases.RemoveRange(existing.Phases);
+        }
+        summary.Rounds = stats.Rounds
+            .Select(r => new SessionSummaryRound
+            {
+                SessionSummaryId = summary.Id,
+                Round = r.Round,
+                Seconds = (int)r.Duration.TotalSeconds,
+            })
+            .ToList();
+        summary.Phases = stats.PhaseTotals
+            .Where(kv => kv.Key != GamePhase.Setup)   // setup is before the match; MatchStats starts at the first phase change
+            .OrderBy(kv => kv.Key)
+            .Select(kv => new SessionSummaryPhase
+            {
+                SessionSummaryId = summary.Id,
+                Phase = kv.Key,
+                Seconds = (int)kv.Value.TotalSeconds,
             })
             .ToList();
 

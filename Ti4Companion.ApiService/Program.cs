@@ -255,6 +255,64 @@ app.MapGet("/api/activity", async (Ti4DbContext db, CancellationToken ct) =>
     return Results.Ok(new ActivityDto(Games(24, includeFinished: true), Games(1, includeFinished: false)));
 }).RequireRateLimiting("session-read");
 
+// A finished match, by its join code. This is the ONE thing that outlives a game: the host ends it, the
+// session and its log are deleted, and the table can still look up how the evening went.
+//
+// ⚠️ This reverses an earlier deliberate decision ("no HTTP read endpoint for summaries"), so the reasoning
+// matters. What that decision protected was the player names of every game ever played. Three things keep
+// that protection intact here:
+//   * it answers by JOIN CODE only — the same key that already opens the live session, where a caller can
+//     read far more. So this is not a new class of exposure, it is the existing trust model outliving the
+//     game by exactly as long as the record does;
+//   * the match LOG is not served and never will be. It names who did what, minute by minute. Only the
+//     aggregates the statistics view shows are returned;
+//   * summaries now expire (GameRules.SummaryRetentionDays, one year) instead of being kept forever.
+// Rate-limited with the other public reads, which is also what makes enumerating five-character codes
+// pointless rather than merely slow.
+app.MapGet("/api/summaries/{code}", async (string code, Ti4DbContext db, CancellationToken ct) =>
+{
+    var joinCode = (code ?? "").Trim().ToUpperInvariant();
+    if (joinCode.Length is < 3 or > 10) return Results.NotFound();
+
+    // Newest first: a join code is released when its session is wiped and can come round again, so one code
+    // may legitimately have more than one archived match behind it. The most recent is the one somebody
+    // typing that code just played.
+    var all = await db.SessionSummaries.AsNoTracking()
+        .Where(s => s.JoinCode == joinCode)
+        .Include(s => s.Players)
+        .Include(s => s.Rounds)
+        .Include(s => s.Phases)
+        .ToListAsync(ct);
+    // Ordered in memory: SQLite stores a DateTimeOffset as TEXT and cannot ORDER BY it (see /api/activity).
+    var summary = all.OrderByDescending(s => s.RecordedAtUtc).FirstOrDefault();
+    if (summary is null) return Results.NotFound();
+
+    // A session that never became a game leaves a summary too (the host's "end game" records one
+    // unconditionally). There is nothing to show for it, and "no statistics" reads better as "not found"
+    // than as an empty page.
+    if (summary.StartedAtUtc is null) return Results.NotFound();
+
+    return Results.Ok(new MatchSummaryDto(
+        summary.JoinCode, summary.Name,
+        summary.CreatedAtUtc, summary.StartedAtUtc, summary.LastActivityUtc,
+        summary.DurationSeconds, summary.PausedSeconds,
+        summary.RoundsReached, summary.EndPhase, summary.PlayerCount, summary.DeviceCount,
+        summary.ObjectivesRevealed,
+        summary.ActiveExpansions, summary.TurnTimerSeconds, summary.StrategyCardsPerPlayer,
+        summary.RedTapeVariant,
+        summary.WinnerName, summary.WinnerFactionId, summary.TopPoints,
+        summary.RecordedAtUtc,
+        summary.Players.OrderBy(p => p.SeatOrder)
+            .Select(p => new MatchSummaryPlayerDto(
+                p.Name, p.FactionId, p.ColorHex, p.SeatOrder, p.Points, p.TechnologyCount,
+                p.TimeOnTurnSeconds))
+            .ToList(),
+        summary.Rounds.OrderBy(r => r.Round)
+            .Select(r => new MatchSummaryRoundDto(r.Round, r.Seconds)).ToList(),
+        summary.Phases.OrderBy(p => p.Phase)
+            .Select(p => new MatchSummaryPhaseDto(p.Phase, p.Seconds)).ToList()));
+}).RequireRateLimiting("session-read");
+
 app.MapContentEndpoints();
 app.MapSessionEndpoints();
 app.MapHub<SessionHub>("/hubs/session");

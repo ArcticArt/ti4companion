@@ -214,8 +214,18 @@ exception.
   log it** — including a host correcting either by hand in the settings, which is easy to forget and leaves
   a round missing from the statistics with its time absorbed by the round before it. Such a correction can
   also point backwards, so the per-round figures are aggregated by round *number* rather than per entry.
-- **Retention:** inactive sessions are wiped automatically after `Ti4:DefaultRetentionHours`
-  (server-side background worker).
+- **Archived matches:** ending and closing a game deletes the session, so `SessionSummary` (and its player,
+  round and phase rows) is what is left of it. It deliberately has **no relationship to `Sessions`** — no
+  foreign key, no cascade — which is what lets it outlive the delete. The durations in it are computed once,
+  at archive time, by the same `MatchStats` the live view uses: they are derived from the match log, and the
+  log *is* cascade-deleted with the session, so nothing could recompute them afterwards. That is also why
+  `MatchStats` lives in `Ti4Companion.Shared` rather than in the client. A finished game is then readable by
+  its join code (`GET /api/summaries/{code}`), which is how the app shows it when somebody enters the code of
+  a game that is already over — there is no separate route for it. The match **log itself is never served**:
+  only the aggregates the statistics view showed.
+- **Retention:** inactive sessions are wiped automatically after `Ti4:DefaultRetentionHours`, and archived
+  matches after `Ti4:SummaryRetentionDays` (one year; `0` keeps them indefinitely) — both by the same
+  server-side background worker.
 
 ## API surface
 
@@ -235,6 +245,8 @@ the full updated session state) plus one content endpoint:
   `POST …/{soid}/scores` · `DELETE …/scores/{pid}`
 - Technologies: `POST /{id}/players/{pid}/technologies` · `DELETE …/{techId}`
 - Agenda: `POST /{id}/agenda` (reveal/clear) · `POST /{id}/agenda/{start|cancel|reveal|lock}`
+- Archived match: `GET /api/summaries/{code}` — a finished game by its join code, after the session is gone:
+  standings plus match, per-round, per-phase and per-player-on-turn durations. Rate-limited; never the log.
 - Content: `GET /api/content` — one bundle with the newest revision of every content table.
 - Hub: `/hubs/session` (one group per join code; single event `SessionChanged`).
 

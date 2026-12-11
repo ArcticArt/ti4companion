@@ -236,6 +236,20 @@ public class Ti4ApiClient(HttpClient http)
         catch { return null; }
     }
 
+    /// <summary>
+    /// The archived statistics of a finished match, by join code — null when there are none. This is what a
+    /// player gets when they enter the code of a game that has been ended and closed: the session is gone,
+    /// but the record of the evening is not.
+    /// <para>
+    /// Tolerant like the other public reads: a 404 is the ordinary answer for "no such match" and must not
+    /// throw into a UI event handler.
+    /// </para></summary>
+    public async Task<MatchSummaryDto?> GetMatchSummaryAsync(string code)
+    {
+        try { return await http.GetFromJsonAsync<MatchSummaryDto>($"api/summaries/{code}"); }
+        catch { return null; }
+    }
+
     // ---- Match log ----
     public async Task<IReadOnlyList<SessionLogEntryDto>> GetLogAsync(string code)
     {

@@ -90,6 +90,18 @@ public static class GameRules
     /// interrupted match somebody means to come back to, so it is kept far longer.</summary>
     public const int PausedRetentionHours = 8760;
 
+    /// <summary>
+    /// Days an archived match stays readable under its join code (one year). The fallback for
+    /// <c>Ti4:SummaryRetentionDays</c>.
+    /// <para>
+    /// Note this is a NEW limit rather than a relaxed one: summaries used to be kept forever, because
+    /// nothing served them and only the operator ever looked. Now that a player can call one up by code,
+    /// the record has an audience — and a game's player names should not sit on the box indefinitely for
+    /// anyone who guesses five characters. A year covers "we played last autumn, what were the times?"
+    /// and stops there. Set the key to 0 to keep them forever.
+    /// </para></summary>
+    public const int SummaryRetentionDays = 365;
+
     // ---- Red Tape variants -----------------------------------------------------------------------------
     // The server enforces these (see RedTape) and the client greys out exactly the same things, so the
     // numbers live here — written out twice is how the two drift apart.

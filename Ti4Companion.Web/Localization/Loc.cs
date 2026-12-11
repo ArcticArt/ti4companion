@@ -650,6 +650,22 @@ public class Loc
         ["stats.empty"] = ("No log entries yet.", "Noch keine Log-Einträge."),
         ["stats.refresh"] = ("Refresh", "Aktualisieren"),
 
+        // A finished match, looked up by its join code after the session is gone. The time labels are the
+        // in-game ones (stats.*) on purpose — the numbers are the same, so the words should be too.
+        ["archived.finishedOn"] = ("Finished", "Beendet am"),
+        ["archived.standings"] = ("Final standings", "Endstand"),
+        ["archived.points"] = ("VP", "SP"),
+        ["archived.techs"] = ("techs", "Techs"),
+        ["archived.winner"] = ("Winner:", "Sieger:"),
+        ["archived.tie"] = ("No single winner — the top score was shared",
+                            "Kein eindeutiger Sieger — die Höchstpunktzahl war geteilt"),
+        ["archived.paused"] = ("of which paused", "davon pausiert"),
+        ["archived.rounds"] = ("Rounds played", "Gespielte Runden"),
+        ["archived.players"] = ("Players", "Spieler"),
+        ["archived.objectives"] = ("Objectives revealed", "Aufgedeckte Aufträge"),
+        ["archived.retention"] = ("This match stays available under its join code for one year after it ended.",
+                                  "Dieses Match bleibt nach dem Ende ein Jahr lang unter seinem Beitrittscode abrufbar."),
+
         // Log line templates ({0} = actor/target, {1} = detail)
         ["log.host"] = ("{0} created the match", "{0} hat das Match erstellt"),
         ["log.join"] = ("{0} joined", "{0} ist beigetreten"),

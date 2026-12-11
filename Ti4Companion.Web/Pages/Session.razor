@@ -99,11 +99,17 @@ else
     }
 
     // The session was ended and closed (or wiped) while this device was still in it. There is nothing left
-    // to show — staying here is the loading screen, forever — so go back to the start page.
+    // to show — staying here is the loading screen, forever.
+    //
+    // It goes to /join/{code}, not to "/": a game that was ENDED leaves its statistics behind, and that
+    // route looks them up by code and shows them. If there is no record either, the same screen falls back
+    // to "not found", which is where "/" would have landed anyway. This is also what makes the "resume a
+    // session" list work for a finished game — the row navigates to /s/{code} and lands here.
     private void SessionGone() => InvokeAsync(async () =>
     {
+        var code = Code.ToUpperInvariant();
         await Store.LeaveAsync();
-        Nav.NavigateTo("/");
+        Nav.NavigateTo($"/join/{code}");
     });
 
     // The action view's optional "record your technology" prompt asks the shell to switch tabs.
@@ -130,8 +136,14 @@ else
     {
         if (Store.Session?.JoinCode == Code.ToUpperInvariant()) return;
         await Store.InitAsync();
-        var ok = await Store.ConnectAsync(Code.ToUpperInvariant());
-        notFound = !ok;
+        var code = Code.ToUpperInvariant();
+        var ok = await Store.ConnectAsync(code);
+        // No session under this code. That is the ordinary way back into a FINISHED game — the "resume a
+        // session" list still holds the row, and /s/{code} is where it points. Hand over to /join/{code},
+        // which looks up the archived statistics and shows them; it falls back to "not found" when there is
+        // no record either, so nothing is lost by routing through it.
+        if (!ok) { Nav.NavigateTo($"/join/{code}"); return; }
+        notFound = false;
     }
 
     private void GoHome() => Nav.NavigateTo("/");

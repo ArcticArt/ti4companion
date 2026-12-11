@@ -409,6 +409,42 @@ public record NoticeDto(string Text, string Id);
 /// number, not the rule.</summary>
 public record ActivityDto(int Last24h, int Active);
 
+// ---------------------------------------------------------------------------
+// The archived match: what a finished game leaves behind once its session is deleted.
+//
+// These are AGGREGATES, deliberately. The match log itself is cascade-deleted with the session and is not
+// served: it names who did what, minute by minute, and a code that outlives the game by a year should not
+// keep that around. The durations below are computed once, at archive time, from that log.
+// ---------------------------------------------------------------------------
+
+/// <summary>One player's line in an archived match.</summary>
+public record MatchSummaryPlayerDto(
+    string Name, string? FactionId, string ColorHex, int SeatOrder,
+    int Points, int TechnologyCount, int TimeOnTurnSeconds);
+
+/// <summary>One round's duration in an archived match. One entry per round NUMBER.</summary>
+public record MatchSummaryRoundDto(int Round, int Seconds);
+
+/// <summary>One phase type's total in an archived match.</summary>
+public record MatchSummaryPhaseDto(GamePhase Phase, int Seconds);
+
+/// <summary>
+/// A finished game, looked up by its join code after the session itself is gone. Carries what the in-game
+/// statistics view shows — match duration, per round, per phase, per player on turn — plus the final
+/// standings, and nothing else.
+/// </summary>
+public record MatchSummaryDto(
+    string JoinCode, string Name,
+    DateTimeOffset CreatedAtUtc, DateTimeOffset? StartedAtUtc, DateTimeOffset LastActivityUtc,
+    int DurationSeconds, int PausedSeconds,
+    int RoundsReached, GamePhase EndPhase, int PlayerCount, int DeviceCount, int ObjectivesRevealed,
+    Expansion ActiveExpansions, int TurnTimerSeconds, int StrategyCardsPerPlayer, RedTapeVariant RedTapeVariant,
+    string? WinnerName, string? WinnerFactionId, int TopPoints,
+    DateTimeOffset RecordedAtUtc,
+    IReadOnlyList<MatchSummaryPlayerDto> Players,
+    IReadOnlyList<MatchSummaryRoundDto> Rounds,
+    IReadOnlyList<MatchSummaryPhaseDto> Phases);
+
 /// <summary>A browser's Web Push subscription, exactly as `PushManager.subscribe()` hands it over.
 /// <paramref name="Endpoint"/> is the push service URL and identifies the browser.</summary>
 public record PushSubscribeRequest(string Endpoint, string P256dh, string Auth);

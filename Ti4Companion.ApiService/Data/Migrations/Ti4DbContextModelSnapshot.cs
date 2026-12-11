@@ -555,10 +555,33 @@ namespace Ti4Companion.ApiService.Data.Migrations
 
                     b.HasIndex("CreatedAtUtc");
 
+                    b.HasIndex("JoinCode");
+
                     b.HasIndex("SessionId")
                         .IsUnique();
 
                     b.ToTable("SessionSummaries");
+                });
+
+            modelBuilder.Entity("Ti4Companion.ApiService.Data.SessionSummaryPhase", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Phase")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Seconds")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("SessionSummaryId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SessionSummaryId");
+
+                    b.ToTable("SessionSummaryPhases");
                 });
 
             modelBuilder.Entity("Ti4Companion.ApiService.Data.SessionSummaryPlayer", b =>
@@ -589,11 +612,35 @@ namespace Ti4Companion.ApiService.Data.Migrations
                     b.Property<int>("TechnologyCount")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("TimeOnTurnSeconds")
+                        .HasColumnType("INTEGER");
+
                     b.HasKey("Id");
 
                     b.HasIndex("SessionSummaryId");
 
                     b.ToTable("SessionSummaryPlayers");
+                });
+
+            modelBuilder.Entity("Ti4Companion.ApiService.Data.SessionSummaryRound", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Round")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Seconds")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("SessionSummaryId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SessionSummaryId");
+
+                    b.ToTable("SessionSummaryRounds");
                 });
 
             modelBuilder.Entity("Ti4Companion.ApiService.Data.StrategyCardState", b =>
@@ -702,10 +749,32 @@ namespace Ti4Companion.ApiService.Data.Migrations
                     b.Navigation("Session");
                 });
 
+            modelBuilder.Entity("Ti4Companion.ApiService.Data.SessionSummaryPhase", b =>
+                {
+                    b.HasOne("Ti4Companion.ApiService.Data.SessionSummary", "Summary")
+                        .WithMany("Phases")
+                        .HasForeignKey("SessionSummaryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Summary");
+                });
+
             modelBuilder.Entity("Ti4Companion.ApiService.Data.SessionSummaryPlayer", b =>
                 {
                     b.HasOne("Ti4Companion.ApiService.Data.SessionSummary", "Summary")
                         .WithMany("Players")
+                        .HasForeignKey("SessionSummaryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Summary");
+                });
+
+            modelBuilder.Entity("Ti4Companion.ApiService.Data.SessionSummaryRound", b =>
+                {
+                    b.HasOne("Ti4Companion.ApiService.Data.SessionSummary", "Summary")
+                        .WithMany("Rounds")
                         .HasForeignKey("SessionSummaryId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
@@ -749,7 +818,11 @@ namespace Ti4Companion.ApiService.Data.Migrations
 
             modelBuilder.Entity("Ti4Companion.ApiService.Data.SessionSummary", b =>
                 {
+                    b.Navigation("Phases");
+
                     b.Navigation("Players");
+
+                    b.Navigation("Rounds");
                 });
 #pragma warning restore 612, 618
         }
