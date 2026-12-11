@@ -24,14 +24,32 @@ $ErrorActionPreference = "Stop"
 if (-not [IO.Path]::IsPathRooted($OutDir)) { $OutDir = Join-Path $PSScriptRoot $OutDir }
 $proj = Join-Path $PSScriptRoot "Ti4Companion.ApiService/Ti4Companion.ApiService.csproj"
 
+# Start from an EMPTY output folder. `dotnet publish -o` overwrites but never deletes, so a boot script from an
+# earlier build (its name carries a content hash) stayed next to the new one - and the lookup below then picked
+# whichever came first. That went unnoticed while the file never changed; the first package bump that changed
+# it shipped the OLD boot script in front of the new framework files. Guarded, because this deletes a folder the
+# caller named: it must look like a previous publish (or be empty), and it is never the repo or a git folder.
+if (Test-Path $OutDir) {
+    $resolved = (Resolve-Path $OutDir).Path.TrimEnd('\', '/')
+    $isPublish = Test-Path (Join-Path $resolved "Ti4Companion.ApiService.dll")
+    $isEmpty = -not (Get-ChildItem -LiteralPath $resolved -Force | Select-Object -First 1)
+    if ($resolved -eq $PSScriptRoot.TrimEnd('\', '/') -or (Test-Path (Join-Path $resolved ".git")) -or
+        (-not $isPublish -and -not $isEmpty)) {
+        throw "Refusing to clean '$resolved': it does not look like a previous publish output. Remove it or pick another -OutDir."
+    }
+    Remove-Item -LiteralPath $resolved -Recurse -Force
+}
+
 dotnet publish $proj -c Release -r linux-x64 --self-contained true -o $OutDir
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed" }
 
-# Bake the real blazor.webassembly.<hash>.js name into index.html (replaces the placeholder).
+# Bake the real blazor.webassembly.<hash>.js name into index.html (replaces the placeholder). Exactly one may
+# exist - two means stale output, and guessing between them is the bug the cleanup above exists for.
 $fw = Join-Path $OutDir "wwwroot/_framework"
-$boot = (Get-ChildItem (Join-Path $fw "blazor.webassembly.*.js") |
-         Where-Object { $_.Name -notmatch '\.(gz|br)$' } | Select-Object -First 1).Name
-if (-not $boot) { throw "blazor.webassembly.*.js not found in $fw" }
+$boots = @(Get-ChildItem (Join-Path $fw "blazor.webassembly.*.js") | Where-Object { $_.Name -notmatch '\.(gz|br)$' })
+if ($boots.Count -eq 0) { throw "blazor.webassembly.*.js not found in $fw" }
+if ($boots.Count -gt 1) { throw "More than one blazor.webassembly.*.js in ${fw}: $($boots.Name -join ', ')" }
+$boot = $boots[0].Name
 
 $idx = Join-Path $OutDir "wwwroot/index.html"
 $html = [IO.File]::ReadAllText($idx)
