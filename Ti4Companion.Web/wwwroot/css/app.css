@@ -779,11 +779,17 @@ button.rt-tape.armed { background: repeating-linear-gradient(135deg, #f0453a 0 1
 .active-player-card { border-width: 2px; }
 
 /* action-phase turn status banner (outside the player card) */
-.turn-banner { display: flex; align-items: center; gap: .8rem; padding: .6rem 1rem; border-radius: 12px;
+/* It WRAPS: with a long name ("Wilhelmina Featherstonehaugh is up") on a phone, the clock and the take-over
+   button used to be pushed past the right edge — invisible, because the page clips horizontal overflow, so it
+   never even scrolled. The text takes the first line and may break inside a word; clock and button follow. */
+.turn-banner { display: flex; align-items: center; gap: .5rem .8rem; padding: .6rem 1rem; border-radius: 12px;
+    flex-wrap: wrap;
     background: linear-gradient(90deg, color-mix(in srgb, var(--player-color) 26%, var(--panel)), var(--panel));
     border: 1px solid var(--panel-border); border-left: 6px solid var(--player-color, #888); }
 .turn-banner.you { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); }
+.turn-banner .tb-text { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; }
 .turn-banner .tb-big { font-family: 'Orbitron', sans-serif; font-weight: 700; font-size: 1.5rem; }
+@media (max-width: 480px) { .turn-banner .tb-big { font-size: 1.2rem; } }
 .turn-banner .tb-sub { font-size: .85rem; color: var(--danger); font-weight: 600; }
 
 /* ---- Turn timer (per player, per round; informational only) ---- */
